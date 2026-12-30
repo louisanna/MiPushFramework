@@ -1,7 +1,5 @@
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
-    id("io.github.wurensen.android-aspectjx")
 }
 
 val mipushLib = file("libs/miuipushsdkshared_3_7_9.jar")
@@ -9,7 +7,7 @@ extra["mipushLib"] = mipushLib
 
 android {
     namespace = "com.nihility.mipush_hook"
-    compileSdk = 33
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 21
@@ -28,19 +26,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
-
-    aspectjx {
-        // 移除kotlin相关，编译错误和提升速度
-        exclude("kotlin.jvm", "kotlin.internal")
-        exclude("kotlinx.coroutines.internal", "kotlinx.coroutines.android")
-        exclude("test.", "Test")
-        ajcArgs("-inpath", mipushLib.path)
-        debug = false
-    }
-}
+        }
 
 dependencies {
     compileOnly(files(mipushLib))
@@ -52,4 +38,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
+}
+dependencies {
+    implementation("org.aspectj:aspectjrt:1.9.22")
 }
