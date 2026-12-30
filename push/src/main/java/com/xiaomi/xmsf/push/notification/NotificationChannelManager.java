@@ -39,7 +39,26 @@ public class NotificationChannelManager {
         return new NotificationChannelGroup(getGroupIdByPkg(packageName), appName);
     }
 
-    private static NotificationChannel createChannelWithPackage(@NonNull PushMetaInfo metaInfo,
+    /** Stock-compatible channel id: mipush|<targetPackage>|<sourceChannelId>. */
+    public static String getStockChannelId(@NonNull PushMetaInfo metaInfo,
+                                           @NonNull String packageName) {
+        CustomConfiguration configuration = XMPushUtils.getConfiguration(metaInfo);
+        String source = configuration.channelId(null);
+        if (TextUtils.isEmpty(source)) {
+            source = "default";
+        }
+        return "mipush|" + packageName + "|" + source;
+    }
+
+    /** Legacy xmsf-local channel id (ch_<pkg>_<source>); retained for read/migration and fallback. */
+    public static String getLegacyChannelId(@NonNull PushMetaInfo metaInfo,
+                                           @NonNull String packageName) {
+        CustomConfiguration configuration = XMPushUtils.getConfiguration(metaInfo);
+        return getChannelIdByPkg(packageName) + "_" + configuration.channelId("");
+    }
+
+    private static NotificationChannel createChannelWithPackage(@NonNull Context context,
+                                                                @NonNull PushMetaInfo metaInfo,
                                                                 @NonNull String packageName) {
         CustomConfiguration configuration = XMPushUtils.getConfiguration(metaInfo);
         String channelName = configuration.channelName("未分类");
@@ -67,10 +86,11 @@ public class NotificationChannelManager {
 
     public static String getChannelId(@NonNull PushMetaInfo metaInfo,
                                       @NonNull String packageName) {
-        CustomConfiguration configuration = XMPushUtils.getConfiguration(metaInfo);
-        String base = getChannelIdByPkg(packageName) + "_" + configuration.channelId("");
-        // 历史渠道如果是静默级别（IMPORTANCE_DEFAULT），importance 不能修改，
-        // 换用 "_hu" 新渠道（HIGH）才能出横幅。
+        if (NotificationTargetCompat.isAvailable()) {
+            return getStockChannelId(metaInfo, packageName);
+        }
+        // Legacy/local fallback path (ROM without framework target identity support).
+        String base = getLegacyChannelId(metaInfo, packageName);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 NotificationChannel existing = getNotificationManagerEx()
@@ -109,8 +129,13 @@ public class NotificationChannelManager {
     public static boolean isNotificationChannelEnabled(@NonNull String packageName, @Nullable String channelId){
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if(!TextUtils.isEmpty(channelId)) {
-                NotificationChannel channel =
-                        NotificationManagerEx.INSTANCE.getNotificationChannel(packageName, channelId);
+                NotificationChannel channel = null;
+                if (NotificationTargetCompat.isAvailable()) {
+                    channel = NotificationTargetCompat.getNotificationChannel(packageName, channelId);
+                }
+                if (channel == null) {
+                    channel = NotificationManagerEx.INSTANCE.getNotificationChannel(packageName, channelId);
+                }
                 return isNotificationChannelEnabled(channel);
             }
             return false;
@@ -123,22 +148,45 @@ public class NotificationChannelManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return null;
         }
-
+        NotificationTargetCompat.init(context);
         CharSequence appName = Global.ApplicationNameCache().getAppName(context, packageName);
         if (appName == null) {
             return null;
         }
-
-        return createNotificationChannel(metaInfo, packageName, appName);
-
+        return createNotificationChannel(context, metaInfo, packageName, appName);
     }
 
-    private static NotificationChannel createNotificationChannel(PushMetaInfo metaInfo, String packageName, CharSequence appName) {
+    private static NotificationChannel createNotificationChannel(Context context, PushMetaInfo metaInfo, String packageName, CharSequence appName) {
         NotificationChannelGroup notificationChannelGroup = createGroupWithPackage(packageName, appName);
+
+        if (NotificationTargetCompat.isAvailable()) {
+            boolean groupCreated = NotificationTargetCompat.createNotificationChannelGroup(
+                    packageName, notificationChannelGroup);
+            NotificationChannelGroup provisionedGroup = groupCreated
+                    ? NotificationTargetCompat.getNotificationChannelGroup(packageName, notificationChannelGroup.getId())
+                    : null;
+            NotificationChannel channel = createChannelWithPackage(context, metaInfo, packageName);
+            if (channel != null) {
+                if (provisionedGroup != null) {
+                    channel.setGroup(notificationChannelGroup.getId());
+                } else {
+                    XLog.w("NotificationChannelManager", "target group unavailable, publishing group-less pkg="
+                            + packageName + " group=" + notificationChannelGroup.getId());
+                }
+                if (NotificationTargetCompat.createNotificationChannel(packageName, channel)) {
+                    XLog.i("NotificationChannelManager", "target channel provisioned pkg=" + packageName
+                            + " id=" + channel.getId() + " group=" + (provisionedGroup != null));
+                    return channel;
+                }
+            }
+            XLog.w("NotificationChannelManager", "target channel provisioning failed, falling back local pkg=" + packageName);
+        }
+
+        // Legacy/local fallback path.
         getNotificationManagerEx().createNotificationChannelGroups(
                 packageName, Arrays.asList(notificationChannelGroup));
 
-        NotificationChannel notificationChannel = createChannelWithPackage(metaInfo, packageName);
+        NotificationChannel notificationChannel = createChannelWithPackage(context, metaInfo, packageName);
         if (notificationChannel != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notificationChannel.setGroup(notificationChannelGroup.getId());
         }
