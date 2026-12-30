@@ -219,8 +219,13 @@ public class MyMIPushNotificationHelper {
     }
 
     private static Notification findActiveNotification(String packageName, int notificationId) {
-        StatusBarNotification[] notifications = getNotificationManagerEx().getActiveNotifications(packageName);
-        assert notifications != null;
+        StatusBarNotification[] notifications = com.xiaomi.xmsf.push.notification.NotificationTargetCompat.getActiveNotifications(packageName);
+        if (notifications == null) {
+            notifications = getNotificationManagerEx().getActiveNotifications(packageName);
+        }
+        if (notifications == null) {
+            return null;
+        }
         for (StatusBarNotification notification : notifications) {
             if (notification.getId() == notificationId) {
                 return notification.getNotification();
