@@ -11,6 +11,9 @@ import android.os.Process;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -281,6 +284,77 @@ public final class NotificationTargetCompat {
         if (appContext == null || channel == null) return false;
         int uid = getPackageUid(packageName);
         if (uid == -1) return false;
+        try {
+            String groupId = group == null ? null : group.getId();
+            String groupName = group == null || group.getName() == null ? null : group.getName().toString();
+            String channelId = channel.getId();
+            String channelName = channel.getName() == null ? null : channel.getName().toString();
+            String description = channel.getDescription() == null ? null : channel.getDescription().toString();
+            String sound = channel.getSound() == null ? null : channel.getSound().toString();
+            String groupAssign = group == null ? null : groupId;
+            String args = "provision " + packageName + ' '
+                    + b64(groupId) + ' ' + b64(groupName) + ' '
+                    + b64(channelId) + ' ' + b64(channelName) + ' '
+                    + b64(description) + ' ' + b64(sound) + ' ' + b64(groupAssign);
+            HelperResult r = runRootHelper(uid, args);
+            if (r == null) {
+                Log.w(TAG, "channel helper timed out pkg=" + packageName + " id=" + channelId);
+                return false;
+            }
+            String text = r.output.trim();
+            Log.i(TAG, "channel helper pkg=" + packageName + " id=" + channelId
+                    + " exit=" + r.exit + " out=" + summarize(text));
+            return r.exit == 0 && text.contains("CHANNEL_HELPER_OK");
+        } catch (Throwable t) {
+            Log.w(TAG, "channel helper error pkg=" + packageName + " id=" + channel.getId() + ": " + detail(t));
+            return false;
+        }
+    }
+
+    private static List<TargetNotificationInfo> getActiveInfoViaRoot(String packageName) {
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return null;
+        try {
+            HelperResult r = runRootHelper(uid, "active " + packageName);
+            if (r == null || r.exit != 0) return null;
+            for (String line : r.output.split("\\r?\\n")) {
+                if (line.startsWith("ACTIVE_JSON:")) {
+                    JSONArray arr = new JSONArray(line.substring("ACTIVE_JSON:".length()));
+                    List<TargetNotificationInfo> out = new ArrayList<>();
+                    for (int k = 0; k < arr.length(); k++) {
+                        JSONObject o = arr.getJSONObject(k);
+                        TargetNotificationInfo info = new TargetNotificationInfo();
+                        info.id = o.optInt("id");
+                        info.tag = o.isNull("tag") ? null : o.optString("tag", null);
+                        info.packageName = o.isNull("pkg") ? packageName : o.optString("pkg", packageName);
+                        info.opPkg = o.isNull("opPkg") ? null : o.optString("opPkg", null);
+                        info.group = o.isNull("group") ? null : o.optString("group", null);
+                        info.channelId = o.isNull("channel") ? null : o.optString("channel", null);
+                        info.flags = o.optInt("flags");
+                        info.postTime = o.optLong("postTime");
+                        out.add(info);
+                    }
+                    return out;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "active helper failed pkg=" + packageName + ": " + detail(t));
+        }
+        return null;
+    }
+
+    private static final class HelperResult {
+        final int exit;
+        final String output;
+
+        HelperResult(int exit, String output) {
+            this.exit = exit;
+            this.output = output;
+        }
+    }
+
+    private static HelperResult runRootHelper(int uid, String helperArgs) {
+        if (appContext == null) return null;
         String apkPath = null;
         try {
             apkPath = appContext.getPackageManager()
@@ -292,24 +366,9 @@ public final class NotificationTargetCompat {
             apkPath = "/product/priv-app/MiPushFramework/MiPushFramework.apk";
         }
         try {
-            String groupId = group == null ? null : group.getId();
-            String groupName = group == null || group.getName() == null ? null : group.getName().toString();
-            String channelId = channel.getId();
-            String channelName = channel.getName() == null ? null : channel.getName().toString();
-            String description = channel.getDescription() == null ? null : channel.getDescription().toString();
-            String sound = channel.getSound() == null ? null : channel.getSound().toString();
-            String groupAssign = group == null ? null : groupId;
-            StringBuilder inner = new StringBuilder(512);
-            inner.append("CLASSPATH=").append(apkPath)
-                    .append(" app_process /system/bin com.xiaomi.xmsf.push.notification.ChannelHelper ")
-                    .append(packageName).append(' ')
-                    .append(b64(groupId)).append(' ')
-                    .append(b64(groupName)).append(' ')
-                    .append(b64(channelId)).append(' ')
-                    .append(b64(channelName)).append(' ')
-                    .append(b64(description)).append(' ')
-                    .append(b64(sound)).append(' ')
-                    .append(b64(groupAssign));
+            String inner = "CLASSPATH=" + apkPath
+                    + " app_process /system/bin com.xiaomi.xmsf.push.notification.ChannelHelper "
+                    + helperArgs;
             String cmd = "su " + uid + " -c '" + inner + "'";
             final java.lang.Process process = new ProcessBuilder("su", "-c", cmd)
                     .redirectErrorStream(true).start();
@@ -329,7 +388,7 @@ public final class NotificationTargetCompat {
                     } catch (Throwable ignored) {
                     }
                 }
-            }, "xmsf-channel-helper-reader");
+            }, "xmsf-helper-reader");
             reader.setDaemon(true);
             reader.start();
             boolean finished = false;
@@ -350,8 +409,7 @@ public final class NotificationTargetCompat {
             }
             if (!finished) {
                 process.destroy();
-                Log.w(TAG, "channel helper timed out pkg=" + packageName + " id=" + channelId);
-                return false;
+                return null;
             }
             try {
                 reader.join(1000L);
@@ -362,14 +420,49 @@ public final class NotificationTargetCompat {
             synchronized (output) {
                 text = output.toString();
             }
-            int exit = process.exitValue();
-            Log.i(TAG, "channel helper pkg=" + packageName + " id=" + channelId
-                    + " exit=" + exit + " out=" + text.trim());
-            return exit == 0 && text.contains("CHANNEL_HELPER_OK");
+            return new HelperResult(process.exitValue(), text);
         } catch (Throwable t) {
-            Log.w(TAG, "channel helper error pkg=" + packageName + " id=" + channel.getId()
-                    + ": " + detail(t));
-            return false;
+            Log.w(TAG, "helper error uid=" + uid + ": " + detail(t));
+            return null;
+        }
+    }
+
+    private static String summarize(String text) {
+        if (text == null) return "";
+        String oneLine = text.replace('\n', ' ').replace('\r', ' ');
+        return oneLine.length() > 240 ? oneLine.substring(0, 240) + "..." : oneLine;
+    }
+
+    /** Lightweight description of an active notification belonging to a target app. */
+    public static final class TargetNotificationInfo {
+        public int id;
+        public String tag;
+        public String packageName;
+        public String opPkg;
+        public String group;
+        public String channelId;
+        public int flags;
+        public long postTime;
+
+        public boolean isGroupSummary() {
+            return (flags & Notification.FLAG_GROUP_SUMMARY) != 0;
+        }
+
+        static TargetNotificationInfo fromSbn(StatusBarNotification sbn) {
+            TargetNotificationInfo info = new TargetNotificationInfo();
+            if (sbn == null) return info;
+            Notification n = sbn.getNotification();
+            info.id = sbn.getId();
+            info.tag = sbn.getTag();
+            info.packageName = sbn.getPackageName();
+            info.opPkg = sbn.getOpPkg();
+            info.postTime = sbn.getPostTime();
+            if (n != null) {
+                info.group = n.getGroup();
+                info.channelId = n.getChannelId();
+                info.flags = n.flags;
+            }
+            return info;
         }
     }
 
@@ -444,6 +537,10 @@ public final class NotificationTargetCompat {
 
     @SuppressWarnings("deprecation")
     public static StatusBarNotification[] getActiveNotifications(String packageName) {
+        if (MiPushNotificationListener.isConnected()) {
+            StatusBarNotification[] viaListener = MiPushNotificationListener.getActiveForPackage(packageName);
+            if (viaListener != null) return viaListener;
+        }
         if (isAvailable() && appContext != null) {
             try {
                 Object slice = invokeService("getAppActiveNotifications",
@@ -483,6 +580,65 @@ public final class NotificationTargetCompat {
             return new StatusBarNotification[0];
         }
     }
+
+    /**
+     * Active notifications of a target package as lightweight records:
+     * notification listener (fast, full objects) -> direct binder -> root helper (target UID) ->
+     * local manager fallback.
+     */
+    public static List<TargetNotificationInfo> getActiveNotificationInfos(String packageName) {
+        List<TargetNotificationInfo> out = new ArrayList<>();
+        if (MiPushNotificationListener.isConnected()) {
+            StatusBarNotification[] viaListener = MiPushNotificationListener.getActiveForPackage(packageName);
+            if (viaListener != null) {
+                for (StatusBarNotification sbn : viaListener) out.add(TargetNotificationInfo.fromSbn(sbn));
+                return out;
+            }
+        }
+        StatusBarNotification[] direct = null;
+        if (isAvailable() && appContext != null) {
+            try {
+                Object slice = invokeService("getAppActiveNotifications",
+                        new Class<?>[]{String.class, int.class}, packageName, currentUserId());
+                List<?> items = getList(slice);
+                List<StatusBarNotification> list = new ArrayList<>();
+                for (Object item : items) {
+                    if (item instanceof StatusBarNotification) list.add((StatusBarNotification) item);
+                }
+                direct = list.toArray(new StatusBarNotification[0]);
+            } catch (Throwable t) {
+                Log.d(TAG, "getAppActiveNotifications(direct) failed: " + detail(t));
+            }
+        }
+        if (direct != null) {
+            for (StatusBarNotification sbn : direct) out.add(TargetNotificationInfo.fromSbn(sbn));
+            return out;
+        }
+        List<TargetNotificationInfo> viaRoot = getActiveInfoViaRoot(packageName);
+        if (viaRoot != null) return viaRoot;
+        try {
+            NotificationManager nm = (NotificationManager) appContext
+                    .getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                StatusBarNotification[] all = nm.getActiveNotifications();
+                if (all != null) {
+                    for (StatusBarNotification sbn : all) {
+                        if (sbn == null) continue;
+                        boolean match = packageName.equals(sbn.getPackageName());
+                        if (!match) {
+                            Notification n = sbn.getNotification();
+                            match = n != null && n.extras != null
+                                    && packageName.equals(n.extras.getString("target_package"));
+                        }
+                        if (match) out.add(TargetNotificationInfo.fromSbn(sbn));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
     private static String detail(Throwable t) {
         StringBuilder b = new StringBuilder(String.valueOf(t));
         Throwable c = t == null ? null : t.getCause();
