@@ -5,6 +5,7 @@ import static com.xiaomi.push.service.MyNotificationIconHelper.KiB;
 
 import android.annotation.TargetApi;
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -64,8 +65,9 @@ public class NotificationController {
         if (groupId == null) {
             return;
         }
-        if (!needGroupOfNotifications(packageName, groupId)) {
-            getNotificationManagerEx().cancel(packageName, null, groupId.hashCode());
+        NotificationTargetCompat.init(context);
+        if (!needGroupOfNotifications(context, packageName, groupId)) {
+            cancelTargetOrLocal(context, packageName, getNotificationTag(packageName), groupId.hashCode());
             return;
         }
 
@@ -80,21 +82,26 @@ public class NotificationController {
     }
 
     @RequiresApi(api = Build.VERSION_CODES.M)
-    private static boolean needGroupOfNotifications(String packageName, String groupId) {
-        int notificationCntInGroup = getNotificationCountOfGroup(packageName, groupId);
+    private static boolean needGroupOfNotifications(Context context, String packageName, String groupId) {
+        int notificationCntInGroup = getNotificationCountOfGroup(context, packageName, groupId);
         return notificationCntInGroup > 1;
     }
 
     @RequiresApi(api = Build.VERSION_CODES.M)
-    private static int getNotificationCountOfGroup(String packageName, String groupId) {
+    private static int getNotificationCountOfGroup(Context context, String packageName, String groupId) {
+        NotificationTargetCompat.init(context);
         StatusBarNotification[] activeNotifications =
-                getNotificationManagerEx().getActiveNotifications(packageName);
-
-
+                NotificationTargetCompat.getActiveNotifications(packageName);
+        if (activeNotifications == null) {
+            activeNotifications = getNotificationManagerEx().getActiveNotifications(packageName);
+        }
         int notificationCntInGroup = 0;
-        for (StatusBarNotification statusBarNotification : activeNotifications) {
-            if (groupId.equals(statusBarNotification.getNotification().getGroup())) {
-                notificationCntInGroup++;
+        if (activeNotifications != null) {
+            for (StatusBarNotification statusBarNotification : activeNotifications) {
+                if (statusBarNotification != null && statusBarNotification.getNotification() != null
+                        && groupId.equals(statusBarNotification.getNotification().getGroup())) {
+                    notificationCntInGroup++;
+                }
             }
         }
         return notificationCntInGroup;
@@ -117,23 +124,37 @@ public class NotificationController {
 
     @NonNull
     public static String getExistsChannelId(Context context, PushMetaInfo metaInfo, String packageName) {
+        NotificationTargetCompat.init(context);
         CustomConfiguration custom = XMPushUtils.getConfiguration(metaInfo);
         String channelId = custom.borrowChannelId(null);
-        if (TextUtils.isEmpty(channelId) ||
-                getNotificationManagerEx().getNotificationChannel(packageName, channelId) == null) {
-            // Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            NotificationChannelManager.registerChannelIfNeeded(context, metaInfo, packageName);
-            channelId = NotificationChannelManager.getChannelId(metaInfo, packageName);
+        if (!TextUtils.isEmpty(channelId)) {
+            NotificationChannel existing = null;
+            if (NotificationTargetCompat.isAvailable()) {
+                existing = NotificationTargetCompat.getNotificationChannel(packageName, channelId);
+            }
+            if (existing == null) {
+                existing = getNotificationManagerEx().getNotificationChannel(packageName, channelId);
+            }
+            if (existing != null) {
+                return channelId;
+            }
         }
-        return channelId;
+        // Provision (or reuse) the managed channel for this target package.
+        NotificationChannelManager.registerChannelIfNeeded(context, metaInfo, packageName);
+        return NotificationChannelManager.getChannelId(metaInfo, packageName);
     }
 
     private static Notification notify(
             Context context, int notificationId, String packageName,
             NotificationCompat.Builder notificationBuilder, PushMetaInfo metaInfo) {
         // Make the behavior consistent with official MIUI
+        NotificationTargetCompat.init(context);
         Bundle extras = new Bundle();
         extras.putString("target_package", packageName);
+        if (metaInfo != null && !TextUtils.isEmpty(metaInfo.getId())) {
+            extras.putString("message_id", metaInfo.getId());
+        }
+        extras.putString("eventMessageType", "1");
         notificationBuilder.addExtras(extras);
 
         // Set small icon
@@ -169,8 +190,13 @@ public class NotificationController {
 
         notificationBuilder.setAutoCancel(true);
         Notification notification = notificationBuilder.build();
-        getNotificationManagerEx().notify(
+        boolean postedAsTarget = NotificationTargetCompat.notifyTarget(
                 packageName, getNotificationTag(packageName), notificationId, notification);
+        if (!postedAsTarget) {
+            getNotificationManagerEx().notify(
+                    packageName, getNotificationTag(packageName), notificationId, notification);
+            logger.w("local fallback notify pkg=" + packageName + " id=" + notificationId);
+        }
         return notification;
     }
 
@@ -211,11 +237,12 @@ public class NotificationController {
 
     public static void cancel(Context context, XmPushActionContainer container,
                               int notificationId, String notificationGroup, boolean clearGroup) {
-        getNotificationManagerEx().cancel(container.getPackageName(),
+        NotificationTargetCompat.init(context);
+        cancelTargetOrLocal(context, container.getPackageName(),
                 getNotificationTag(container), notificationId);
 
         if (clearGroup) {
-            getNotificationManagerEx().cancel(container.getPackageName(),
+            cancelTargetOrLocal(context, container.getPackageName(),
                     getNotificationTag(container), notificationGroup.hashCode());
             return;
         }
@@ -233,6 +260,15 @@ public class NotificationController {
         }
     }
 
+
+    private static void cancelTargetOrLocal(Context context, String packageName, String tag, int id) {
+        NotificationTargetCompat.init(context);
+        if (NotificationTargetCompat.isAvailable()
+                && NotificationTargetCompat.cancelTarget(packageName, tag, id)) {
+            return;
+        }
+        getNotificationManagerEx().cancel(packageName, tag, id);
+    }
 
     /**
      * @param ctx context
