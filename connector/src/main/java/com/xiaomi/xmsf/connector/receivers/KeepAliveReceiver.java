@@ -39,7 +39,7 @@ public class KeepAliveReceiver extends BroadcastReceiver {
             Intent localIntent = new Intent(context, com.xiaomi.push.service.XMPushService.class);
             localIntent.putExtra(PushServiceConstants.EXTRA_TIME_STAMP, now);
             localIntent.setAction(PushServiceConstants.ACTION_CHECK_ALIVE);
-            ContextCompat.startForegroundService(context, localIntent);
+            context.startService( localIntent);
         } catch (Exception localException) {
             MyLog.e(localException);
         }
