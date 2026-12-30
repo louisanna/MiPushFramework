@@ -27,7 +27,7 @@ public class MiPushPingReceiver extends BroadcastReceiver {
                     Intent localIntent = new Intent(paramContext, com.xiaomi.push.service.XMPushService.class);
                     localIntent.putExtra(PushServiceConstants.EXTRA_TIME_STAMP, System.currentTimeMillis());
                     localIntent.setAction(PushServiceConstants.ACTION_TIMER);
-                    ContextCompat.startForegroundService(paramContext, localIntent);
+                    paramContext.startService( localIntent);
                 } catch (Exception localException) {
                     MyLog.e(localException);
                 }
