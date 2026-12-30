@@ -131,7 +131,7 @@ public class PushControllerUtils {
                 Intent serviceIntent = new Intent(context, com.xiaomi.push.service.XMPushService.class);
                 serviceIntent.putExtra(PushServiceConstants.EXTRA_TIME_STAMP, System.currentTimeMillis());
                 serviceIntent.setAction(PushServiceConstants.ACTION_TIMER);
-                ContextCompat.startForegroundService(context, serviceIntent);
+                context.startService( serviceIntent);
             } catch (Throwable e) {
                 logger.e(e);
             }
