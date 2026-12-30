@@ -1,0 +1,366 @@
+package com.xiaomi.xmsf.push.notification;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationChannelGroup;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Process;
+import android.service.notification.StatusBarNotification;
+import android.util.Log;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Target-package notification bridge (ported from upstream XMSF 7.4.67-C / MiPushFramework v1.1.5).
+ *
+ * Uses the hidden INotificationManager package-scoped APIs through reflection so that
+ * channels, groups and notifications belong to the target app instead of com.xiaomi.xmsf.
+ * Every operation falls back to the local NotificationManagerEx when the ROM does not allow it.
+ */
+public final class NotificationTargetCompat {
+    private static final String TAG = "TargetNotifyCompat";
+    private static final String SLICE_CLASS = "android.content.pm.ParceledListSlice";
+
+    private static volatile Context appContext;
+    private static volatile Object service;
+    private static volatile boolean available;
+    private static volatile long lastProbeFail;
+
+    private NotificationTargetCompat() {
+    }
+
+    public static void init(Context context) {
+        if (context == null) return;
+        appContext = context.getApplicationContext();
+        ensureService();
+    }
+
+    private static synchronized void ensureService() {
+        if (service != null) return;
+        if (appContext == null) return;
+        long now = System.currentTimeMillis();
+        if (lastProbeFail > 0 && now - lastProbeFail < 30000L) return;
+        try {
+            NotificationManager nm = (NotificationManager) appContext
+                    .getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                lastProbeFail = now;
+                return;
+            }
+            Method getService = findMethod(nm.getClass(), "getService", new Class<?>[0]);
+            if (getService == null) {
+                lastProbeFail = now;
+                Log.w(TAG, "getService() not found on " + nm.getClass().getName());
+                return;
+            }
+            getService.setAccessible(true);
+            Object svc = getService.invoke(nm);
+            if (svc != null) {
+                service = svc;
+                available = true;
+                Log.i(TAG, "target notification service ready: " + svc.getClass().getName());
+            } else {
+                lastProbeFail = now;
+            }
+        } catch (Throwable t) {
+            lastProbeFail = now;
+            Log.w(TAG, "target notification service unavailable: " + t);
+        }
+    }
+
+    public static boolean isAvailable() {
+        ensureService();
+        return available && service != null;
+    }
+
+    private static Method findMethod(Class<?> clazz, String name, Class<?>[] params) {
+        Class<?> c = clazz;
+        while (c != null) {
+            try {
+                Method m = c.getDeclaredMethod(name, params);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+            } catch (Throwable t) {
+                Log.w(TAG, "findMethod " + name + " on " + c.getName() + " failed: " + t);
+            }
+            c = c.getSuperclass();
+        }
+        // Some framework services expose methods through an implemented interface.
+        try {
+            Class<?>[] interfaces = clazz.getInterfaces();
+            if (interfaces != null) {
+                for (Class<?> iface : interfaces) {
+                    Method m = findMethod(iface, name, params);
+                    if (m != null) return m;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static Object invokeService(String name, Class<?>[] params, Object... args) throws Exception {
+        ensureService();
+        if (service == null) throw new IllegalStateException("notification service unavailable");
+        Method m = findMethod(service.getClass(), name, params);
+        if (m == null) throw new NoSuchMethodException(name);
+        m.setAccessible(true);
+        return m.invoke(service, args);
+    }
+
+    private static Object newParceledListSlice(List<?> list) throws Exception {
+        Class<?> slice = Class.forName(SLICE_CLASS);
+        Object obj = slice.getConstructor(List.class).newInstance(list);
+        if (obj == null) throw new IllegalStateException("ParceledListSlice construction failed");
+        return obj;
+    }
+
+    private static List<?> getList(Object slice) {
+        if (slice == null) return Collections.emptyList();
+        if (slice instanceof List) return (List<?>) slice;
+        try {
+            Method m = slice.getClass().getMethod("getList");
+            m.setAccessible(true);
+            Object list = m.invoke(slice);
+            if (list instanceof List) return (List<?>) list;
+        } catch (Throwable t) {
+            Log.w(TAG, "getList failed: " + t);
+        }
+        return Collections.emptyList();
+    }
+
+    private static int getPackageUid(String packageName) {
+        if (appContext == null) return -1;
+        try {
+            return appContext.getPackageManager().getPackageUid(packageName, 0);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static int currentUserId() {
+        try {
+            return Process.myUserHandle().hashCode();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    public static NotificationChannelGroup getNotificationChannelGroup(String packageName, String groupId) {
+        if (!isAvailable() || appContext == null) return null;
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return null;
+        try {
+            return (NotificationChannelGroup) invokeService(
+                    "getNotificationChannelGroupForPackage",
+                    new Class<?>[]{String.class, String.class, int.class},
+                    groupId, packageName, uid);
+        } catch (Throwable t) {
+            Log.d(TAG, "getNotificationChannelGroup(" + packageName + "," + groupId + ") failed: " + t);
+            return null;
+        }
+    }
+
+    public static List<NotificationChannel> getNotificationChannels(String packageName) {
+        if (!isAvailable() || appContext == null) return null;
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return null;
+        try {
+            Object slice = invokeService(
+                    "getNotificationChannelsForPackage",
+                    new Class<?>[]{String.class, int.class, boolean.class},
+                    packageName, uid, false);
+            List<?> items = getList(slice);
+            List<NotificationChannel> result = new ArrayList<>();
+            for (Object item : items) {
+                if (item instanceof NotificationChannel) result.add((NotificationChannel) item);
+            }
+            return result;
+        } catch (Throwable t) {
+            Log.d(TAG, "getNotificationChannels(" + packageName + ") failed: " + t);
+            return null;
+        }
+    }
+
+    public static List<NotificationChannelGroup> getNotificationChannelGroups(String packageName) {
+        if (!isAvailable() || appContext == null) return null;
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return null;
+        try {
+            Object slice;
+            try {
+                slice = invokeService(
+                        "getNotificationChannelGroupsForPackage",
+                        new Class<?>[]{String.class, int.class, boolean.class},
+                        packageName, uid, false);
+            } catch (NoSuchMethodException e) {
+                slice = invokeService(
+                        "getNotificationChannelGroupsForPackage",
+                        new Class<?>[]{String.class, int.class},
+                        packageName, uid);
+            }
+            List<?> items = getList(slice);
+            List<NotificationChannelGroup> result = new ArrayList<>();
+            for (Object item : items) {
+                if (item instanceof NotificationChannelGroup) result.add((NotificationChannelGroup) item);
+            }
+            return result;
+        } catch (Throwable t) {
+            Log.d(TAG, "getNotificationChannelGroups(" + packageName + ") failed: " + t);
+            return null;
+        }
+    }
+
+    public static NotificationChannel getNotificationChannel(String packageName, String channelId) {
+        if (channelId == null) return null;
+        List<NotificationChannel> list = getNotificationChannels(packageName);
+        if (list != null) {
+            for (NotificationChannel channel : list) {
+                if (channelId.equals(channel.getId())) return channel;
+            }
+        }
+        return null;
+    }
+
+    public static boolean createNotificationChannelGroup(String packageName, NotificationChannelGroup group) {
+        if (!isAvailable() || group == null) return false;
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return false;
+        try {
+            invokeService("updateNotificationChannelGroupForPackage",
+                    new Class<?>[]{String.class, int.class, NotificationChannelGroup.class},
+                    packageName, uid, group);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "createNotificationChannelGroup(" + packageName + "," + group.getId() + ") failed: " + t);
+            return false;
+        }
+    }
+
+    public static boolean createNotificationChannel(String packageName, NotificationChannel channel) {
+        if (!isAvailable() || channel == null) return false;
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return false;
+        try {
+            Object slice = newParceledListSlice(Collections.singletonList(channel));
+            invokeService("createNotificationChannelsForPackage",
+                    new Class<?>[]{String.class, int.class, slice.getClass()},
+                    packageName, uid, slice);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "createNotificationChannel(" + packageName + "," + channel.getId() + ") failed: " + t);
+            return false;
+        }
+    }
+
+    public static boolean notifyTarget(String packageName, String tag, int id, Notification notification) {
+        if (!isAvailable() || appContext == null || notification == null) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                notification.extras.putString("xmsf_target_package", packageName);
+            }
+            NotificationManager nm = (NotificationManager) appContext
+                    .getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Method m = findMethod(nm.getClass(), "notifyAsPackage",
+                        new Class<?>[]{String.class, String.class, int.class, Notification.class});
+                if (m != null) {
+                    m.setAccessible(true);
+                    m.invoke(nm, packageName, tag, id, notification);
+                    Log.i(TAG, "notifyAsPackage ok pkg=" + packageName + " id=" + id
+                            + " channel=" + notification.getChannelId());
+                    return true;
+                }
+            }
+            Log.w(TAG, "notifyAsPackage unavailable on SDK " + Build.VERSION.SDK_INT);
+        } catch (Throwable t) {
+            Log.w(TAG, "notifyTarget failed pkg=" + packageName + " id=" + id + ": " + t);
+        }
+        return false;
+    }
+
+    public static boolean cancelTarget(String packageName, String tag, int id) {
+        if (!isAvailable() || appContext == null) return false;
+        int userId = currentUserId();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                invokeService("cancelNotificationWithTag",
+                        new Class<?>[]{String.class, String.class, String.class, int.class, int.class},
+                        packageName, appContext.getPackageName(), tag, id, userId);
+            } else {
+                invokeService("cancelNotificationWithTag",
+                        new Class<?>[]{String.class, String.class, int.class, int.class},
+                        packageName, tag, id, userId);
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.d(TAG, "cancelNotificationWithTag failed pkg=" + packageName + " id=" + id + ": " + t);
+        }
+        try {
+            NotificationManager nm = (NotificationManager) appContext
+                    .getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                Method m = findMethod(nm.getClass(), "cancelAsPackage",
+                        new Class<?>[]{String.class, String.class, int.class});
+                if (m != null) {
+                    m.setAccessible(true);
+                    m.invoke(nm, packageName, tag, id);
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.d(TAG, "cancelAsPackage failed: " + t);
+        }
+        return false;
+    }
+
+    @SuppressWarnings("deprecation")
+    public static StatusBarNotification[] getActiveNotifications(String packageName) {
+        if (isAvailable() && appContext != null) {
+            try {
+                Object slice = invokeService("getAppActiveNotifications",
+                        new Class<?>[]{String.class, int.class},
+                        packageName, currentUserId());
+                List<?> items = getList(slice);
+                List<StatusBarNotification> list = new ArrayList<>();
+                for (Object item : items) {
+                    if (item instanceof StatusBarNotification) list.add((StatusBarNotification) item);
+                }
+                return list.toArray(new StatusBarNotification[0]);
+            } catch (Throwable t) {
+                Log.d(TAG, "getAppActiveNotifications failed: " + t);
+            }
+        }
+        try {
+            NotificationManager nm = (NotificationManager) appContext
+                    .getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return new StatusBarNotification[0];
+            StatusBarNotification[] all = nm.getActiveNotifications();
+            if (all == null) return new StatusBarNotification[0];
+            List<StatusBarNotification> filtered = new ArrayList<>();
+            for (StatusBarNotification sbn : all) {
+                if (sbn == null) continue;
+                if (packageName.equals(sbn.getPackageName())) {
+                    filtered.add(sbn);
+                    continue;
+                }
+                Notification n = sbn.getNotification();
+                if (n != null && n.extras != null
+                        && packageName.equals(n.extras.getString("target_package"))) {
+                    filtered.add(sbn);
+                }
+            }
+            return filtered.toArray(new StatusBarNotification[0]);
+        } catch (Throwable t) {
+            return new StatusBarNotification[0];
+        }
+    }
+}
