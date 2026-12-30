@@ -23,6 +23,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.widget.Toast;
@@ -56,6 +57,9 @@ import com.xiaomi.xmsf.utils.ConfigCenter;
 import java.net.MalformedURLException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -77,6 +81,27 @@ public class MyMIPushNotificationHelper {
     private static Logger logger = XLog.tag("MyNotificationHelper").build();
 
     private static final int NOTIFICATION_BIG_STYLE_MIN_LEN = 25;
+    private static final int MAX_CONVERSATION_MESSAGES = 25;
+    private static final int MAX_CACHED_CONVERSATIONS = 80;
+    private static final long CONVERSATION_TTL_MS = 2 * 60 * 60 * 1000L;
+
+    private static final class CachedConversation {
+        final List<NotificationCompat.MessagingStyle.Message> messages;
+        long updatedElapsed;
+
+        CachedConversation(List<NotificationCompat.MessagingStyle.Message> messages, long updatedElapsed) {
+            this.messages = messages;
+            this.updatedElapsed = updatedElapsed;
+        }
+    }
+
+    private static final Map<String, CachedConversation> CONVERSATIONS =
+            new LinkedHashMap<String, CachedConversation>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedConversation> eldest) {
+                    return size() > MAX_CACHED_CONVERSATIONS;
+                }
+            };
 
     private static final String GROUP_TYPE_MIPUSH_GROUP = "#group#";
     private static final String GROUP_TYPE_SAME_TITLE = "#title#";
@@ -219,7 +244,13 @@ public class MyMIPushNotificationHelper {
     }
 
     private static Notification findActiveNotification(String packageName, int notificationId) {
-        StatusBarNotification[] notifications = com.xiaomi.xmsf.push.notification.NotificationTargetCompat.getActiveNotifications(packageName);
+        StatusBarNotification[] notifications = null;
+        if (com.xiaomi.xmsf.push.notification.MiPushNotificationListener.isConnected()) {
+            notifications = com.xiaomi.xmsf.push.notification.MiPushNotificationListener.getActiveForPackage(packageName);
+        }
+        if (notifications == null) {
+            notifications = com.xiaomi.xmsf.push.notification.NotificationTargetCompat.getActiveNotifications(packageName);
+        }
         if (notifications == null) {
             notifications = getNotificationManagerEx().getActiveNotifications(packageName);
         }
@@ -376,30 +407,97 @@ public class MyMIPushNotificationHelper {
     private static NotificationCompat.Builder messagingStyleNotificationBuilder(
             Context context, XmPushActionContainer container, int notificationId, NotificationCompat.MessagingStyle.Message message, Context pkgCtx) {
         String packageName = container.getPackageName();
-        NotificationCompat.Builder messagingBuilder = addToExistingMessageNotification(context, packageName, notificationId, message);
-        if (messagingBuilder != null) {
-            return messagingBuilder;
-        }
-
-        return createMessageStyleNotificationBuilder(context, container, message, pkgCtx, packageName);
-    }
-
-    @NonNull
-    private static NotificationCompat.Builder createMessageStyleNotificationBuilder(Context context, XmPushActionContainer container, NotificationCompat.MessagingStyle.Message message, Context pkgCtx, String packageName) {
         PushMetaInfo metaInfo = container.getMetaInfo();
-        Person group = getGroupFor(context, metaInfo).build();
-
+        String key = conversationKey(packageName, notificationId, metaInfo);
+        List<NotificationCompat.MessagingStyle.Message> messages;
+        synchronized (CONVERSATIONS) {
+            long now = SystemClock.elapsedRealtime();
+            CachedConversation cached = CONVERSATIONS.get(key);
+            if (cached != null && now - cached.updatedElapsed > CONVERSATION_TTL_MS) {
+                CONVERSATIONS.remove(key);
+                cached = null;
+            }
+            if (cached == null) {
+                messages = new ArrayList<>();
+                Notification active = findActiveNotification(packageName, notificationId);
+                if (active != null) {
+                    try {
+                        NotificationCompat.MessagingStyle style =
+                                NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(active);
+                        if (style != null && style.getMessages() != null) {
+                            for (NotificationCompat.MessagingStyle.Message m : style.getMessages()) {
+                                if (m != null) messages.add(m);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                cached = new CachedConversation(messages, now);
+                CONVERSATIONS.put(key, cached);
+            }
+            if (!containsMessage(cached.messages, message)) {
+                cached.messages.add(message);
+            }
+            while (cached.messages.size() > MAX_CONVERSATION_MESSAGES) {
+                cached.messages.remove(0);
+            }
+            cached.updatedElapsed = now;
+            messages = new ArrayList<>(cached.messages);
+        }
+        Person conversation = getGroupFor(context, metaInfo).build();
+        Person messagingUser = getMessagingUser(pkgCtx, packageName);
         NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder(context);
-        attachMessagingStyle(message, group, metaInfo, notificationBuilder);
-        addShortcutToEnableMessagingStyle(context, container, pkgCtx, packageName, group, notificationBuilder);
+        attachMessagingStyle(messages, conversation, messagingUser, metaInfo, notificationBuilder);
+        addShortcutToEnableMessagingStyle(context, container, pkgCtx, packageName, conversation, notificationBuilder);
         return notificationBuilder;
     }
 
-    private static void attachMessagingStyle(NotificationCompat.MessagingStyle.Message message, Person group, PushMetaInfo metaInfo, NotificationCompat.Builder notificationBuilder) {
-        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(group);
-        style.setConversationTitle(group.getName());
-        style.setGroupConversation(isGroupConversation(metaInfo));
-        style.addMessage(message);
+    private static String conversationKey(String packageName, int notificationId, PushMetaInfo metaInfo) {
+        CustomConfiguration custom = XMPushUtils.getConfiguration(metaInfo);
+        String conversationId = custom.conversationId(null);
+        if (conversationId == null) {
+            conversationId = metaInfo.isSetNotifyId() ? String.valueOf(metaInfo.getNotifyId()) : "";
+        }
+        return packageName + "|" + notificationId + "|" + conversationId;
+    }
+
+    private static boolean containsMessage(List<NotificationCompat.MessagingStyle.Message> messages,
+                                           NotificationCompat.MessagingStyle.Message message) {
+        if (messages == null || message == null) return false;
+        CharSequence text = message.getText();
+        long ts = message.getTimestamp();
+        for (NotificationCompat.MessagingStyle.Message m : messages) {
+            if (m == null) continue;
+            if (ts == m.getTimestamp() && TextUtils.equals(text, m.getText())) return true;
+        }
+        return false;
+    }
+
+    @NonNull
+    private static Person getMessagingUser(Context pkgCtx, String packageName) {
+        String label = packageName;
+        try {
+            if (pkgCtx != null) {
+                CharSequence appLabel = pkgCtx.getPackageManager().getApplicationLabel(pkgCtx.getApplicationInfo());
+                if (!TextUtils.isEmpty(appLabel)) label = appLabel.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        return new Person.Builder().setName(label).build();
+    }
+
+    private static void attachMessagingStyle(List<NotificationCompat.MessagingStyle.Message> messages,
+                                             Person conversation, Person messagingUser, PushMetaInfo metaInfo,
+                                             NotificationCompat.Builder notificationBuilder) {
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(messagingUser);
+        boolean groupConversation = isGroupConversation(metaInfo);
+        if (groupConversation) {
+            style.setConversationTitle(conversation.getName());
+        }
+        style.setGroupConversation(groupConversation);
+        for (NotificationCompat.MessagingStyle.Message m : messages) {
+            if (m != null) style.addMessage(m);
+        }
         notificationBuilder.setStyle(style);
     }
 
