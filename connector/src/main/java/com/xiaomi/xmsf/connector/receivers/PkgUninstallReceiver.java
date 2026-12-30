@@ -23,7 +23,7 @@ public class PkgUninstallReceiver extends BroadcastReceiver {
                     Intent var5 = new Intent(var1, com.xiaomi.push.service.XMPushService.class);
                     var5.setAction(PushServiceConstants.ACTION_UNINSTALL);
                     var5.putExtra(PushServiceConstants.EXTRA_UNINSTALL_PKG_NAME, var4.getEncodedSchemeSpecificPart());
-                    ContextCompat.startForegroundService(var1, var5);
+                    var1.startService( var5);
                 } catch (Exception var7) {
                     MyLog.e(var7);
                 }
