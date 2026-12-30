@@ -11,6 +11,7 @@ import android.os.Process;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -70,7 +71,7 @@ public final class NotificationTargetCompat {
             }
         } catch (Throwable t) {
             lastProbeFail = now;
-            Log.w(TAG, "target notification service unavailable: " + t);
+            Log.w(TAG, "target notification service unavailable: " + detail(t));
         }
     }
 
@@ -88,7 +89,7 @@ public final class NotificationTargetCompat {
                 return m;
             } catch (NoSuchMethodException ignored) {
             } catch (Throwable t) {
-                Log.w(TAG, "findMethod " + name + " on " + c.getName() + " failed: " + t);
+                Log.w(TAG, "findMethod " + name + " on " + c.getName() + " failed: " + detail(t));
             }
             c = c.getSuperclass();
         }
@@ -131,7 +132,7 @@ public final class NotificationTargetCompat {
             Object list = m.invoke(slice);
             if (list instanceof List) return (List<?>) list;
         } catch (Throwable t) {
-            Log.w(TAG, "getList failed: " + t);
+            Log.w(TAG, "getList failed: " + detail(t));
         }
         return Collections.emptyList();
     }
@@ -163,7 +164,7 @@ public final class NotificationTargetCompat {
                     new Class<?>[]{String.class, String.class, int.class},
                     groupId, packageName, uid);
         } catch (Throwable t) {
-            Log.d(TAG, "getNotificationChannelGroup(" + packageName + "," + groupId + ") failed: " + t);
+            Log.d(TAG, "getNotificationChannelGroup(" + packageName + "," + groupId + ") failed: " + detail(t));
             return null;
         }
     }
@@ -173,10 +174,19 @@ public final class NotificationTargetCompat {
         int uid = getPackageUid(packageName);
         if (uid == -1) return null;
         try {
-            Object slice = invokeService(
-                    "getNotificationChannelsForPackage",
-                    new Class<?>[]{String.class, int.class, boolean.class},
-                    packageName, uid, false);
+            Object slice;
+            try {
+                // Delegate-aware query: allowed because this package is the target's notification delegate.
+                slice = invokeService(
+                        "getNotificationChannels",
+                        new Class<?>[]{String.class, String.class, int.class},
+                        appContext.getPackageName(), packageName, currentUserId());
+            } catch (Throwable delegateError) {
+                slice = invokeService(
+                        "getNotificationChannelsForPackage",
+                        new Class<?>[]{String.class, int.class, boolean.class},
+                        packageName, uid, false);
+            }
             List<?> items = getList(slice);
             List<NotificationChannel> result = new ArrayList<>();
             for (Object item : items) {
@@ -184,7 +194,7 @@ public final class NotificationTargetCompat {
             }
             return result;
         } catch (Throwable t) {
-            Log.d(TAG, "getNotificationChannels(" + packageName + ") failed: " + t);
+            Log.d(TAG, "getNotificationChannels(" + packageName + ") failed: " + detail(t));
             return null;
         }
     }
@@ -213,7 +223,7 @@ public final class NotificationTargetCompat {
             }
             return result;
         } catch (Throwable t) {
-            Log.d(TAG, "getNotificationChannelGroups(" + packageName + ") failed: " + t);
+            Log.d(TAG, "getNotificationChannelGroups(" + packageName + ") failed: " + detail(t));
             return null;
         }
     }
@@ -239,7 +249,7 @@ public final class NotificationTargetCompat {
                     packageName, uid, group);
             return true;
         } catch (Throwable t) {
-            Log.w(TAG, "createNotificationChannelGroup(" + packageName + "," + group.getId() + ") failed: " + t);
+            Log.w(TAG, "createNotificationChannelGroup(" + packageName + "," + group.getId() + ") failed: " + detail(t));
             return false;
         }
     }
@@ -255,9 +265,119 @@ public final class NotificationTargetCompat {
                     packageName, uid, slice);
             return true;
         } catch (Throwable t) {
-            Log.w(TAG, "createNotificationChannel(" + packageName + "," + channel.getId() + ") failed: " + t);
+            Log.w(TAG, "createNotificationChannel(" + packageName + "," + channel.getId() + ") failed: " + detail(t));
             return false;
         }
+    }
+
+    /**
+     * Root-delegated channel provisioning for ROMs where the framework target APIs require
+     * STATUS_BAR_SERVICE (signature|recents on Android 17, so not grantable via priv-app allowlist).
+     * Runs ChannelHelper via Magisk su with the target app's UID and same-package binder APIs.
+     */
+    public static boolean provisionTargetChannelViaRoot(String packageName,
+                                                        NotificationChannelGroup group,
+                                                        NotificationChannel channel) {
+        if (appContext == null || channel == null) return false;
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return false;
+        String apkPath = null;
+        try {
+            apkPath = appContext.getPackageManager()
+                    .getApplicationInfo(appContext.getPackageName(), 0).sourceDir;
+        } catch (Throwable t) {
+            Log.w(TAG, "resolve helper apk path failed: " + detail(t));
+        }
+        if (apkPath == null || apkPath.isEmpty()) {
+            apkPath = "/product/priv-app/MiPushFramework/MiPushFramework.apk";
+        }
+        try {
+            String groupId = group == null ? null : group.getId();
+            String groupName = group == null || group.getName() == null ? null : group.getName().toString();
+            String channelId = channel.getId();
+            String channelName = channel.getName() == null ? null : channel.getName().toString();
+            String description = channel.getDescription() == null ? null : channel.getDescription().toString();
+            String sound = channel.getSound() == null ? null : channel.getSound().toString();
+            String groupAssign = group == null ? null : groupId;
+            StringBuilder inner = new StringBuilder(512);
+            inner.append("CLASSPATH=").append(apkPath)
+                    .append(" app_process /system/bin com.xiaomi.xmsf.push.notification.ChannelHelper ")
+                    .append(packageName).append(' ')
+                    .append(b64(groupId)).append(' ')
+                    .append(b64(groupName)).append(' ')
+                    .append(b64(channelId)).append(' ')
+                    .append(b64(channelName)).append(' ')
+                    .append(b64(description)).append(' ')
+                    .append(b64(sound)).append(' ')
+                    .append(b64(groupAssign));
+            String cmd = "su " + uid + " -c '" + inner + "'";
+            final java.lang.Process process = new ProcessBuilder("su", "-c", cmd)
+                    .redirectErrorStream(true).start();
+            final StringBuilder output = new StringBuilder();
+            final InputStream is = process.getInputStream();
+            Thread reader = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        byte[] buf = new byte[256];
+                        int n;
+                        while ((n = is.read(buf)) >= 0) {
+                            synchronized (output) {
+                                output.append(new String(buf, 0, n, "UTF-8"));
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, "xmsf-channel-helper-reader");
+            reader.setDaemon(true);
+            reader.start();
+            boolean finished = false;
+            long deadline = System.currentTimeMillis() + 20000L;
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    process.exitValue();
+                    finished = true;
+                    break;
+                } catch (IllegalThreadStateException stillRunning) {
+                    try {
+                        Thread.sleep(50L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            if (!finished) {
+                process.destroy();
+                Log.w(TAG, "channel helper timed out pkg=" + packageName + " id=" + channelId);
+                return false;
+            }
+            try {
+                reader.join(1000L);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+            String text;
+            synchronized (output) {
+                text = output.toString();
+            }
+            int exit = process.exitValue();
+            Log.i(TAG, "channel helper pkg=" + packageName + " id=" + channelId
+                    + " exit=" + exit + " out=" + text.trim());
+            return exit == 0 && text.contains("CHANNEL_HELPER_OK");
+        } catch (Throwable t) {
+            Log.w(TAG, "channel helper error pkg=" + packageName + " id=" + channel.getId()
+                    + ": " + detail(t));
+            return false;
+        }
+    }
+
+    private static String b64(String value) {
+        if (value == null) return "-";
+        return android.util.Base64.encodeToString(
+                value.getBytes(java.nio.charset.Charset.forName("UTF-8")),
+                android.util.Base64.NO_WRAP);
     }
 
     public static boolean notifyTarget(String packageName, String tag, int id, Notification notification) {
@@ -282,7 +402,7 @@ public final class NotificationTargetCompat {
             }
             Log.w(TAG, "notifyAsPackage unavailable on SDK " + Build.VERSION.SDK_INT);
         } catch (Throwable t) {
-            Log.w(TAG, "notifyTarget failed pkg=" + packageName + " id=" + id + ": " + t);
+            Log.w(TAG, "notifyTarget failed pkg=" + packageName + " id=" + id + ": " + detail(t));
         }
         return false;
     }
@@ -302,7 +422,7 @@ public final class NotificationTargetCompat {
             }
             return true;
         } catch (Throwable t) {
-            Log.d(TAG, "cancelNotificationWithTag failed pkg=" + packageName + " id=" + id + ": " + t);
+            Log.d(TAG, "cancelNotificationWithTag failed pkg=" + packageName + " id=" + id + ": " + detail(t));
         }
         try {
             NotificationManager nm = (NotificationManager) appContext
@@ -317,7 +437,7 @@ public final class NotificationTargetCompat {
                 }
             }
         } catch (Throwable t) {
-            Log.d(TAG, "cancelAsPackage failed: " + t);
+            Log.d(TAG, "cancelAsPackage failed: " + detail(t));
         }
         return false;
     }
@@ -336,7 +456,7 @@ public final class NotificationTargetCompat {
                 }
                 return list.toArray(new StatusBarNotification[0]);
             } catch (Throwable t) {
-                Log.d(TAG, "getAppActiveNotifications failed: " + t);
+                Log.d(TAG, "getAppActiveNotifications failed: " + detail(t));
             }
         }
         try {
@@ -363,4 +483,17 @@ public final class NotificationTargetCompat {
             return new StatusBarNotification[0];
         }
     }
+    private static String detail(Throwable t) {
+        StringBuilder b = new StringBuilder(String.valueOf(t));
+        Throwable c = t == null ? null : t.getCause();
+        int depth = 0;
+        while (c != null && depth < 4) {
+            b.append(" <- ").append(c.getClass().getName()).append(": ").append(c.getMessage());
+            c = c.getCause();
+            depth++;
+        }
+        return b.toString();
+    }
+
+
 }
