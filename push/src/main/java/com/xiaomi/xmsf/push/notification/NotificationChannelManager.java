@@ -174,8 +174,23 @@ public class NotificationChannelManager {
                             + packageName + " group=" + notificationChannelGroup.getId());
                 }
                 if (NotificationTargetCompat.createNotificationChannel(packageName, channel)) {
-                    XLog.i("NotificationChannelManager", "target channel provisioned pkg=" + packageName
-                            + " id=" + channel.getId() + " group=" + (provisionedGroup != null));
+                    NotificationChannel verified = NotificationTargetCompat.getNotificationChannel(
+                            packageName, channel.getId());
+                    if (verified != null) {
+                        XLog.i("NotificationChannelManager", "target channel provisioned pkg=" + packageName
+                                + " id=" + channel.getId() + " group=" + (provisionedGroup != null));
+                        return channel;
+                    }
+                    XLog.w("NotificationChannelManager", "framework channel create not verifiable pkg=" + packageName);
+                }
+                // ROMs where only system/SystemUI may provision target channels (e.g. Android 17
+                // STATUS_BAR_SERVICE is signature|recents): use the root-delegated helper that
+                // runs with the target app's UID.
+                channel.setGroup(notificationChannelGroup.getId());
+                if (NotificationTargetCompat.provisionTargetChannelViaRoot(
+                        packageName, notificationChannelGroup, channel)) {
+                    XLog.i("NotificationChannelManager", "target channel provisioned via root pkg=" + packageName
+                            + " id=" + channel.getId() + " group=" + notificationChannelGroup.getId());
                     return channel;
                 }
             }
