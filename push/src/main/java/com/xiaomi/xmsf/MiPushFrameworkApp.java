@@ -108,7 +108,7 @@ public class MiPushFrameworkApp extends Application {
     private void initBasicLogger() {
         LogUtils.init(this);
         logger = XLog.tag(MiPushFrameworkApp.class.getSimpleName()).build();
-        logger.i("App starts: " + BuildConfig.VERSION_NAME);
+        logger.i("App starts: " + com.xiaomi.xmsf.Config.VERSION_NAME);
     }
 
     private void notifyDozeWhiteListRequest(NotificationManagerCompat manager) {
