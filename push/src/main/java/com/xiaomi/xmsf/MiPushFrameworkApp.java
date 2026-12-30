@@ -64,6 +64,7 @@ public class MiPushFrameworkApp extends Application {
         Hooker.hook(this);
 
         NotificationManagerEx.init(getApplicationContext());
+        com.xiaomi.xmsf.push.notification.NotificationTargetCompat.init(getApplicationContext());
 
 
         installCondom();
