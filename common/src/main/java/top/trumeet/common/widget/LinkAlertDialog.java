@@ -43,8 +43,7 @@ public class LinkAlertDialog extends AlertDialog {
         @Override
         public Builder setMessage(CharSequence message) {
             TextView textView = new TextView(getContext());
-            int padding = (int) getContext().getResources()
-                    .getDimension(R.dimen.abc_dialog_padding_material);
+            int padding = (int) (24 * getContext().getResources().getDisplayMetrics().density);
             textView.setPadding(padding, padding, padding, padding);
             textView.setMovementMethod(LinkMovementMethod.getInstance());
             textView.setText(message);
