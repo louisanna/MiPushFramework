@@ -17,6 +17,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
+import com.elvishew.xlog.XLog;
 import com.nihility.Global;
 import com.nihility.XMPushUtils;
 import com.nihility.notification.NotificationManagerEx;
@@ -47,14 +48,19 @@ public class NotificationChannelManager {
 
         NotificationChannel channel = null;
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            channel = new NotificationChannel(getChannelId(metaInfo, packageName), channelName, NotificationManager.IMPORTANCE_DEFAULT);
+            channel = new NotificationChannel(getChannelId(metaInfo, packageName), channelName, NotificationManager.IMPORTANCE_HIGH);
             channel.setDescription(channelDescription);
+            AudioAttributes attr = new AudioAttributes.Builder()
+                    .setContentType(sound != null ? AudioAttributes.CONTENT_TYPE_MUSIC : AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .build();
             if (sound != null) {
-                AudioAttributes attr = new AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build();
                 channel.setSound(Uri.parse(sound), attr);
+            } else {
+                // 没有自定义铃声时给默认提示音 + 振动，否则很多 ROM 不会弹横幅
+                channel.setSound(android.provider.Settings.System.DEFAULT_NOTIFICATION_URI, attr);
             }
+            channel.enableVibration(true);
         }
         return channel;
     }
@@ -62,7 +68,38 @@ public class NotificationChannelManager {
     public static String getChannelId(@NonNull PushMetaInfo metaInfo,
                                       @NonNull String packageName) {
         CustomConfiguration configuration = XMPushUtils.getConfiguration(metaInfo);
-        return getChannelIdByPkg(packageName) + "_" + configuration.channelId("");
+        String base = getChannelIdByPkg(packageName) + "_" + configuration.channelId("");
+        // 历史渠道如果是静默级别（IMPORTANCE_DEFAULT），importance 不能修改，
+        // 换用 "_hu" 新渠道（HIGH）才能出横幅。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                NotificationChannel existing = getNotificationManagerEx()
+                        .getNotificationChannel(packageName, base);
+                if (existing != null
+                        && existing.getImportance() != NotificationManager.IMPORTANCE_NONE
+                        && existing.getImportance() < NotificationManager.IMPORTANCE_HIGH) {
+                    return goodOrNewChannel(base);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return base;
+    }
+
+    private static String goodOrNewChannel(String base) {
+        for (String suffix : new String[]{"_hu", "_hu2", "_hu3"}) {
+            try {
+                NotificationChannel channel = getNotificationManagerEx()
+                        .getNotificationChannel("", base + suffix);
+                if (channel != null
+                        && channel.getImportance() >= NotificationManager.IMPORTANCE_HIGH
+                        && channel.getSound() != null) {
+                    return base + suffix;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return base + "_hu3";
     }
 
     @RequiresApi(api = Build.VERSION_CODES.O)
