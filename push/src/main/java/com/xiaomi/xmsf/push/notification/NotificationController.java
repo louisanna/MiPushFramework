@@ -42,6 +42,8 @@ import top.trumeet.common.utils.CustomConfiguration;
 import top.trumeet.common.utils.ImgUtils;
 import top.trumeet.mipushframework.main.AdvancedSettingsPage;
 
+import java.util.List;
+
 /**
  * @author Trumeet
  * @date 2018/1/25
@@ -61,23 +63,58 @@ public class NotificationController {
 
 
     @TargetApi(Build.VERSION_CODES.N)
-    private static void updateSummaryNotification(Context context, PushMetaInfo metaInfo, String packageName, String groupId) {
+    private static void updateSummaryNotification(Context context, PushMetaInfo metaInfo, String packageName,
+                                                  String groupId, int includeIfMissing, int excludeId) {
         if (groupId == null) {
             return;
         }
         NotificationTargetCompat.init(context);
-        if (!needGroupOfNotifications(context, packageName, groupId)) {
+        int count = getNotificationCountOfGroup(context, packageName, groupId, includeIfMissing, excludeId);
+        logger.i("summary check pkg=" + packageName + " group=" + groupId + " count=" + count
+                + " listener=" + MiPushNotificationListener.isConnected()
+                + " include=" + includeIfMissing + " exclude=" + excludeId);
+        if (count <= 1) {
             cancelTargetOrLocal(context, packageName, getNotificationTag(packageName), groupId.hashCode());
             return;
         }
+        String channelId = getExistsChannelId(context, metaInfo == null ? new PushMetaInfo() : metaInfo, packageName);
+        postSummary(context, packageName, groupId, channelId, metaInfo);
+    }
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context,
-                getExistsChannelId(context, metaInfo, packageName));
+    /**
+     * Called by the notification listener when a target child notification is removed (user
+     * dismissed it or the target app cancelled it): keep the summary only while at least two
+     * child notifications remain in the group.
+     */
+    public static void onTargetNotificationRemoved(Context context, String packageName,
+                                                   String groupId, String channelId, int removedId) {
+        if (groupId == null) return;
+        NotificationTargetCompat.init(context);
+        // The listener snapshot may still contain the removed notification briefly.
+        int count = getNotificationCountOfGroup(context, packageName, groupId, -1, removedId);
+        logger.i("target notification removed pkg=" + packageName + " group=" + groupId
+                + " removedId=" + removedId + " remaining=" + count);
+        if (count > 1) {
+            postSummary(context, packageName, groupId, channelId, null);
+        } else {
+            cancelTargetOrLocal(context, packageName, getNotificationTag(packageName), groupId.hashCode());
+        }
+    }
+
+    private static void postSummary(Context context, String packageName, String groupId,
+                                    @Nullable String channelId, @Nullable PushMetaInfo metaInfo) {
+        String effectiveChannel = channelId;
+        if (TextUtils.isEmpty(effectiveChannel)) {
+            effectiveChannel = getExistsChannelId(context,
+                    metaInfo == null ? new PushMetaInfo() : metaInfo, packageName);
+        }
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, effectiveChannel);
         builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN);
-
         builder.setCategory(Notification.CATEGORY_EVENT)
                 .setGroupSummary(true)
                 .setGroup(groupId);
+        logger.i("post summary pkg=" + packageName + " group=" + groupId
+                + " id=" + groupId.hashCode() + " channel=" + effectiveChannel);
         notify(context, groupId.hashCode(), packageName, builder, metaInfo);
     }
 
@@ -89,22 +126,37 @@ public class NotificationController {
 
     @RequiresApi(api = Build.VERSION_CODES.M)
     private static int getNotificationCountOfGroup(Context context, String packageName, String groupId) {
+        return getNotificationCountOfGroup(context, packageName, groupId, -1, -1);
+    }
+
+    /**
+     * Counts non-summary children in the group. Active listener/binder snapshots can lag a few
+     * milliseconds behind a just-posted or just-removed notification, so the caller can pass
+     * includeIfMissing (the id just posted) and excludeId (the id just cancelled/removed).
+     */
+    @RequiresApi(api = Build.VERSION_CODES.M)
+    private static int getNotificationCountOfGroup(Context context, String packageName, String groupId,
+                                                   int includeIfMissing, int excludeId) {
         NotificationTargetCompat.init(context);
-        StatusBarNotification[] activeNotifications =
-                NotificationTargetCompat.getActiveNotifications(packageName);
-        if (activeNotifications == null) {
-            activeNotifications = getNotificationManagerEx().getActiveNotifications(packageName);
-        }
-        int notificationCntInGroup = 0;
-        if (activeNotifications != null) {
-            for (StatusBarNotification statusBarNotification : activeNotifications) {
-                if (statusBarNotification != null && statusBarNotification.getNotification() != null
-                        && groupId.equals(statusBarNotification.getNotification().getGroup())) {
-                    notificationCntInGroup++;
+        List<NotificationTargetCompat.TargetNotificationInfo> active =
+                NotificationTargetCompat.getActiveNotificationInfos(packageName);
+        int count = 0;
+        boolean includeSeen = false;
+        if (active != null) {
+            for (NotificationTargetCompat.TargetNotificationInfo info : active) {
+                if (info == null) continue;
+                // Never count the group summary itself, otherwise the summary would linger
+                // after children drop to one notification.
+                if (info.isGroupSummary()) continue;
+                if (excludeId >= 0 && info.id == excludeId) continue;
+                if (groupId.equals(info.group)) {
+                    count++;
+                    if (info.id == includeIfMissing) includeSeen = true;
                 }
             }
         }
-        return notificationCntInGroup;
+        if (includeIfMissing >= 0 && !includeSeen) count++;
+        return count;
     }
 
     public static void publish(Context context, PushMetaInfo metaInfo, int notificationId, String packageName, NotificationCompat.Builder notificationBuilder) {
@@ -119,7 +171,7 @@ public class NotificationController {
 
         Notification notification = notify(context, notificationId, packageName, notificationBuilder, metaInfo);
 
-        updateSummaryNotification(context, metaInfo, packageName, notification.getGroup());
+        updateSummaryNotification(context, metaInfo, packageName, notification.getGroup(), notificationId, -1);
     }
 
     @NonNull
@@ -138,6 +190,13 @@ public class NotificationController {
             if (existing != null) {
                 return channelId;
             }
+        }
+        // Reuse an existing managed target channel (delegate-aware query) so the root helper is
+        // only spawned when a channel actually needs provisioning.
+        String managedId = NotificationChannelManager.getChannelId(metaInfo, packageName);
+        if (NotificationTargetCompat.isAvailable()
+                && NotificationTargetCompat.getNotificationChannel(packageName, managedId) != null) {
+            return managedId;
         }
         // Provision (or reuse) the managed channel for this target package.
         NotificationChannelManager.registerChannelIfNeeded(context, metaInfo, packageName);
@@ -160,33 +219,35 @@ public class NotificationController {
         // Set small icon
         processIcon(context, packageName, notificationBuilder);
 
-        CustomConfiguration configuration = XMPushUtils.getConfiguration(metaInfo);
-        String iconUri = configuration.notificationLargeIconUri(null);
-        // 按需求：不显示右侧大图标
+        CustomConfiguration configuration = metaInfo == null ? null : XMPushUtils.getConfiguration(metaInfo);
+        if (configuration != null) {
+            String iconUri = configuration.notificationLargeIconUri(null);
+            // 按需求：不显示右侧大图标
 
+            String subText = configuration.subText(null);
+            buildExtraSubText(context, packageName, notificationBuilder, subText);
 
-        String subText = configuration.subText(null);
-        buildExtraSubText(context, packageName, notificationBuilder, subText);
+            String focusParam = configuration.focusParam(null);
+            if (focusParam != null) {
+                Bundle focusBundle = new Bundle();
+                focusBundle.putString("miui.focus.param", focusParam);
 
-        String focusParam = configuration.focusParam(null);
-        if (focusParam != null) {
-            Bundle focusBundle = new Bundle();
-            focusBundle.putString("miui.focus.param", focusParam);
-
-            Bundle picsBundle = new Bundle();
-            for (String key : configuration.keys()) {
-                if (key.startsWith("miui.focus.pic_")) {
-                    String url = configuration.get(key, null);
-                    focusBundle.putString(key, url);
-                    picsBundle.putParcelable(key,
-                            getBitmapFromUri(context, iconUri, 200 * KiB));
+                Bundle picsBundle = new Bundle();
+                for (String key : configuration.keys()) {
+                    if (key.startsWith("miui.focus.pic_")) {
+                        String url = configuration.get(key, null);
+                        focusBundle.putString(key, url);
+                        picsBundle.putParcelable(key,
+                                getBitmapFromUri(context, iconUri, 200 * KiB));
+                    }
                 }
+                if (!picsBundle.isEmpty()) {
+                    focusBundle.putBundle("miui.focus.pics", picsBundle);
+                }
+                notificationBuilder.addExtras(focusBundle);
             }
-            if (!picsBundle.isEmpty()) {
-                focusBundle.putBundle("miui.focus.pics", picsBundle);
-            }
-            notificationBuilder.addExtras(focusBundle);
         }
+        attachTargetIdentityExtras(context, packageName, notificationBuilder);
 
         notificationBuilder.setAutoCancel(true);
         Notification notification = notificationBuilder.build();
@@ -255,7 +316,8 @@ public class NotificationController {
                 } catch (Throwable e) {
                     e.printStackTrace();
                 }
-                updateSummaryNotification(context, copy.metaInfo, container.getPackageName(), notificationGroup);
+                updateSummaryNotification(context, copy.metaInfo, container.getPackageName(), notificationGroup,
+                        -1, notificationId);
             }
         }
     }
@@ -346,69 +408,83 @@ public class NotificationController {
         }
     }
 
-    public static void processIcon(Context context, String packageName, NotificationCompat.Builder notificationBuilder) {
-        // 需求：通知小图标固定使用目标应用图标的单色版本
-        Bitmap forcedIcon = getMonochromeAppIcon(context, packageName);
-        if (forcedIcon != null) {
-            notificationBuilder.setSmallIcon(IconCompat.createWithBitmap(forcedIcon));
-            notificationBuilder.setColor(getIconColor(context, packageName));
-            return;
-        }
-        notificationBuilder.setSmallIcon(R.drawable.ic_notifications_black_24dp);
-
-        // refer: https://dev.mi.com/console/doc/detail?pId=2625#_5_0
-        Context pkgContext = null;
+    private static void attachTargetIdentityExtras(Context context, String packageName, NotificationCompat.Builder builder) {
         try {
-            pkgContext = context.createPackageContext(packageName, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
-        } catch (PackageManager.NameNotFoundException e) {
-            return;
+            Bundle extras = new Bundle();
+            Bitmap appIcon = getApplicationIconBitmap(context, packageName);
+            if (appIcon != null) {
+                extras.putParcelable("miui.appIcon", android.graphics.drawable.Icon.createWithBitmap(appIcon));
+            }
+            extras.putString("miui.opPkg", context.getPackageName());
+            if (Build.VERSION.SDK_INT >= 36) {
+                // Stock Android 16+ behaviour: do not let the platform pull our explicitly
+                // grouped notifications into a system-managed group.
+                extras.putBoolean("miui_skipForceGroup", true);
+            }
+            builder.addExtras(extras);
+        } catch (Throwable t) {
+            logger.w("attach target identity extras failed: " + t);
         }
-        int largeIconId = getIconId(context, packageName, NOTIFICATION_LARGE_ICON);
-        int smallIconId = getIconId(context, packageName, NOTIFICATION_SMALL_ICON);
+    }
 
-        if (largeIconId > 0) {
-            // 按需求：右侧不再显示大图标
-        }
+    public static void processIcon(Context context, String packageName, NotificationCompat.Builder notificationBuilder) {
+        int appColor = getIconColor(context, packageName);
+        notificationBuilder.setSmallIcon(R.drawable.ic_notifications_black_24dp);
+        notificationBuilder.setColor(appColor);
 
-        notificationBuilder.setColor(getIconColor(context, packageName));
+        IconConfigurations.IconConfig iconConfig = null;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            IconConfigurations.IconConfig iconConfig = Global.IconConfigurations().get(packageName);
+            iconConfig = Global.IconConfigurations().get(packageName);
+            // Explicit per-app overrides win over everything (existing fork setting).
             if (iconConfig != null && iconConfig.isEnabled && iconConfig.isEnabledAll) {
-                Bitmap iconBitmap = iconConfig.bitmap();
-                if (iconBitmap != null) {
-                    notificationBuilder.setSmallIcon(IconCompat.createWithBitmap(iconBitmap));
+                Bitmap configured = iconConfig.bitmap();
+                if (configured != null) {
+                    notificationBuilder.setSmallIcon(IconCompat.createWithBitmap(configured));
                     notificationBuilder.setColor(iconConfig.color());
                     return;
                 }
             }
+        }
 
-            if (smallIconId > 0) {
-                notificationBuilder.setSmallIcon(IconCompat.createWithResource(pkgContext, smallIconId));
-                return;
-            }
-            if (largeIconId > 0) {
-                notificationBuilder.setSmallIcon(IconCompat.createWithResource(pkgContext, largeIconId));
-                return;
-            }
+        // Target app specific MiPush icon resources (stock MiPush semantics).
+        Context pkgContext = null;
+        try {
+            pkgContext = context.createPackageContext(packageName, Context.CONTEXT_IGNORE_SECURITY);
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        int smallIconId = getIconId(context, packageName, NOTIFICATION_SMALL_ICON);
+        int largeIconId = getIconId(context, packageName, NOTIFICATION_LARGE_ICON);
+        if (pkgContext != null && smallIconId > 0) {
+            notificationBuilder.setSmallIcon(IconCompat.createWithResource(pkgContext, smallIconId));
+            return;
+        }
+        if (pkgContext != null && largeIconId > 0) {
+            notificationBuilder.setSmallIcon(IconCompat.createWithResource(pkgContext, largeIconId));
+            return;
+        }
 
-            Bitmap iconBitmap = iconConfig == null ? null : iconConfig.bitmap();
-            if (iconBitmap != null && iconConfig.isEnabled) {
+        if (iconConfig != null && iconConfig.isEnabled) {
+            Bitmap iconBitmap = iconConfig.bitmap();
+            if (iconBitmap != null) {
                 notificationBuilder.setSmallIcon(IconCompat.createWithBitmap(iconBitmap));
                 notificationBuilder.setColor(iconConfig.color());
                 return;
             }
+        }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             IconCompat iconCache = Global.IconCache().getIconCache(context, packageName, (ctx, b) -> IconCompat.createWithBitmap(b));
             if (iconCache != null) {
                 notificationBuilder.setSmallIcon(iconCache);
                 return;
             }
+        }
 
-            // 最后的兜底：目标应用图标转单色，作为小图标
-            Bitmap monoIcon = getMonochromeAppIcon(context, packageName);
-            if (monoIcon != null) {
-                notificationBuilder.setSmallIcon(IconCompat.createWithBitmap(monoIcon));
-            }
+        // Fallback: target app icon. No longer forced to monochrome before app resources /
+        // configured icons / cache have been consulted.
+        Bitmap rawIcon = getApplicationIconBitmap(context, packageName);
+        if (rawIcon != null) {
+            notificationBuilder.setSmallIcon(IconCompat.createWithBitmap(rawIcon));
         }
     }
 
