@@ -1,0 +1,47 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.xiaomi.xmsf.manager'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId "com.xiaomi.xmsf.manager"
+        minSdk 21
+        targetSdk 37
+        versionCode 1003000001
+        versionName "0.1.0-dev"
+    }
+
+    signingConfigs {
+        release {
+            storeFile project.rootProject.file("release.jks")
+            storePassword "MiPush2026Release"
+            keyAlias "mipush"
+            keyPassword "MiPush2026Release"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+
+    buildFeatures {
+        buildConfig false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lintOptions {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation project(':core-api')
+}
