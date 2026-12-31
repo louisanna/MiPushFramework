@@ -1,6 +1,13 @@
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 apply plugin: 'com.android.application'
 
 android {
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+
     namespace 'com.xiaomi.xmsf.manager'
     compileSdk 37
 
@@ -8,8 +15,8 @@ android {
         applicationId "com.xiaomi.xmsf.manager"
         minSdk 21
         targetSdk 37
-        versionCode 1003000003
-        versionName "0.1.2-dev"
+        versionCode 1003000004
+        versionName "0.2.0-dev"
     }
 
     signingConfigs {
@@ -30,6 +37,7 @@ android {
 
     buildFeatures {
         buildConfig false
+        compose true
     }
 
     compileOptions {
@@ -44,4 +52,15 @@ android {
 
 dependencies {
     implementation project(':core-api')
+    implementation project(':ui-common')
+    implementation "androidx.compose.ui:ui:1.4.0"
+    implementation "androidx.compose.foundation:foundation:1.4.0"
+    implementation "androidx.compose.material3:material3:1.0.0"
+    implementation "androidx.activity:activity-compose:1.7.0"
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variantBuilder ->
+        variantBuilder.enableUnitTest = true
+    }
 }
