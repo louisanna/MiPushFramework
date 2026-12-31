@@ -1,6 +1,6 @@
 id=mipushframework_ours
 name=MiPushFramework Ours (DEV + Zygisk)
 version=0.3.0-dev
-versionCode=1003003119
+versionCode=1003003120
 author=louisanna-fork
-description=Merged Magisk module: forked MiPushFramework priv-app core (1003003119, external manager com.xiaomi.xmsf.manager 0.1.1 with legacy UI + core status header) + MiPush Zygisk spoof-only (apps.db) for Android 17.
+description=Merged Magisk module: forked MiPushFramework priv-app core (1003003120, external manager com.xiaomi.xmsf.manager 0.1.1 with legacy UI; core status card in redesigned Settings) + MiPush Zygisk spoof-only (apps.db) for Android 17.
