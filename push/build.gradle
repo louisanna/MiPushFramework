@@ -78,6 +78,7 @@ android {
 
 dependencies {
 implementation project(':core-api')
+implementation project(':ui-common')
 // modules {
     implementation project(':common')
     implementation project(':condom')
