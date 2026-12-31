@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.os.Build;
+import android.provider.Settings;
 
 import androidx.core.app.NotificationChannelCompat;
 import androidx.core.app.NotificationChannelGroupCompat;
@@ -45,8 +46,19 @@ public class ForegroundHelper {
     void showForegroundNotificationToKeepAlive() {
         //if (ConfigCenter.getInstance().foregroundNotification || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         {
+            String channelId = CHANNEL_STATUS;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                boolean hide = Settings.Global.getInt(service.getContentResolver(),
+                        "mipush_hide_ongoing", 0) == 1;
+                channelId = hide ? CHANNEL_STATUS + "_hidden" : CHANNEL_STATUS + "_visible";
+                NotificationManagerCompat manager = NotificationManagerCompat.from(service.getApplicationContext());
+                NotificationChannelCompat.Builder channel = new NotificationChannelCompat.Builder(
+                        channelId, hide ? NotificationManager.IMPORTANCE_NONE : NotificationManager.IMPORTANCE_MIN)
+                        .setName(service.getString(R.string.notification_category_alive)).setGroup("status_group");
+                manager.createNotificationChannel(channel.build());
+            }
             Notification notification = new NotificationCompat.Builder(service,
-                    CHANNEL_STATUS)
+                    channelId)
                     .setContentTitle(service.getString(R.string.notification_alive))
                     .setSmallIcon(R.drawable.ic_notifications_black_24dp)
                     .setPriority(NotificationCompat.PRIORITY_MIN)
