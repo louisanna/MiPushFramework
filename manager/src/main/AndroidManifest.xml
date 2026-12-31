@@ -21,7 +21,9 @@
 
         <activity
             android:name=".StatusActivity"
+            android:launchMode="singleTask"
             android:exported="true"
-            android:label="核心状态" />
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:label="核心管理" />
     </application>
 </manifest>
