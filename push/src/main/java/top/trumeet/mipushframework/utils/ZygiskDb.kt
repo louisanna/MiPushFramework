@@ -7,18 +7,19 @@ import com.topjohnwu.superuser.Shell
 import java.io.File
 
 /**
- * 把 Zygisk 配置导出成 SQLite 数据库：
+ * 把 Zygisk 强制列表导出成 SQLite 数据库：
  * /data/adb/mipush_zygisk/apps.db
  *
- * 模块只读取该数据库（旧 app.conf 已废弃）。
+ * 模块（server.rs）只查询 packages(package, enabled)；旧 app.conf 已废弃。
  * 数据库以 App 私有目录生成，再通过 root 原子替换到 /data/adb。
+ * packages.profile 列仅为兼容旧库结构保留，模块并不读取它（伪装属性是固定的一组）。
  */
 object ZygiskDb {
     private const val TAG = "ZygiskDb"
     const val DB_PATH = "/data/adb/mipush_zygisk/apps.db"
     private const val PUBLIC_DB = "/data/local/tmp/.mipush_apps_read.db"
 
-    fun export(context: Context, packages: Set<String>, profile: String?): Boolean {
+    fun export(context: Context, packages: Set<String>): Boolean {
         if (!ZygiskHelper.hasRoot()) return false
         return try {
             val file = context.getDatabasePath("zygisk_apps.db")
@@ -37,8 +38,8 @@ object ZygiskDb {
             val now = System.currentTimeMillis()
             for (pkg in packages) {
                 db.execSQL(
-                    "INSERT OR REPLACE INTO packages(package, enabled, profile, updated_at) VALUES(?, 1, ?, ?)",
-                    arrayOf<Any?>(pkg, profile, now)
+                    "INSERT OR REPLACE INTO packages(package, enabled, updated_at) VALUES(?, 1, ?)",
+                    arrayOf<Any?>(pkg, now)
                 )
             }
             db.setTransactionSuccessful()
@@ -61,7 +62,7 @@ object ZygiskDb {
     }
 
     /** 不依赖 Context 的读取（直接打开 /data/local/tmp 副本）。 */
-    fun readDirect(): Pair<Set<String>, String?>? {
+    fun readDirect(): Set<String>? {
         if (!ZygiskHelper.hasRoot()) return null
         return try {
             val out = Shell.cmd(
@@ -76,16 +77,14 @@ object ZygiskDb {
                 file.absolutePath, null, SQLiteDatabase.OPEN_READONLY
             )
             val packages = LinkedHashSet<String>()
-            var profile: String? = null
-            db.rawQuery("SELECT package, profile FROM packages WHERE enabled = 1", null).use { cursor ->
+            db.rawQuery("SELECT package FROM packages WHERE enabled = 1", null).use { cursor ->
                 while (cursor.moveToNext()) {
                     packages.add(cursor.getString(0))
-                    if (profile == null) profile = cursor.getString(1)
                 }
             }
             db.close()
             file.delete()
-            packages to profile
+            packages
         } catch (t: Throwable) {
             XLog.tag(TAG).e("read db failed", t)
             null
@@ -93,7 +92,7 @@ object ZygiskDb {
     }
 
     /** 读取数据库内容；没有 root 或数据库不存在时返回 null。 */
-    fun read(context: Context): Pair<Set<String>, String?>? {
+    fun read(context: Context): Set<String>? {
         if (!ZygiskHelper.hasRoot()) return null
         return try {
             val out = Shell.cmd(
@@ -112,21 +111,17 @@ object ZygiskDb {
                 local.absolutePath, null, SQLiteDatabase.OPEN_READONLY
             )
             val packages = LinkedHashSet<String>()
-            var profile: String? = null
             db.rawQuery(
-                "SELECT package, profile FROM packages WHERE enabled = 1", null
+                "SELECT package FROM packages WHERE enabled = 1", null
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     packages.add(cursor.getString(0))
-                    if (profile == null) {
-                        profile = cursor.getString(1)
-                    }
                 }
             }
             db.close()
             local.delete()
             source.delete()
-            packages to profile
+            packages
         } catch (t: Throwable) {
             XLog.tag(TAG).e("read db failed", t)
             null
