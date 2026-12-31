@@ -61,6 +61,14 @@ public class NotificationController {
         return NotificationManagerEx.INSTANCE;
     }
 
+    /** Android 16+ SystemUI has its own notification auto-grouping. Keeping the legacy
+     * explicit group + custom summary on top of it causes the header to show the app name
+     * twice ("App · App · time"). Let the platform own grouping there; older releases keep
+     * the explicit stock-style group and summary lifecycle. */
+    public static boolean useSystemAutoGroup() {
+        return Build.VERSION.SDK_INT >= 36;
+    }
+
 
     @TargetApi(Build.VERSION_CODES.N)
     private static void updateSummaryNotification(Context context, PushMetaInfo metaInfo, String packageName,
@@ -78,7 +86,7 @@ public class NotificationController {
             return;
         }
         String channelId = getExistsChannelId(context, metaInfo == null ? new PushMetaInfo() : metaInfo, packageName);
-        postSummary(context, packageName, groupId, channelId, metaInfo);
+        postSummary(context, packageName, groupId, channelId, metaInfo, count);
     }
 
     /**
@@ -95,14 +103,14 @@ public class NotificationController {
         logger.i("target notification removed pkg=" + packageName + " group=" + groupId
                 + " removedId=" + removedId + " remaining=" + count);
         if (count > 1) {
-            postSummary(context, packageName, groupId, channelId, null);
+            postSummary(context, packageName, groupId, channelId, null, count);
         } else {
             cancelTargetOrLocal(context, packageName, getNotificationTag(packageName), groupId.hashCode());
         }
     }
 
     private static void postSummary(Context context, String packageName, String groupId,
-                                    @Nullable String channelId, @Nullable PushMetaInfo metaInfo) {
+                                    @Nullable String channelId, @Nullable PushMetaInfo metaInfo, int count) {
         String effectiveChannel = channelId;
         if (TextUtils.isEmpty(effectiveChannel)) {
             effectiveChannel = getExistsChannelId(context,
@@ -113,8 +121,13 @@ public class NotificationController {
         builder.setCategory(Notification.CATEGORY_EVENT)
                 .setGroupSummary(true)
                 .setGroup(groupId);
+        if (count > 0) {
+            // Give the summary a real title so the SystemUI group header shows
+            // "App · N notifications · time" instead of falling back to the app/group name twice.
+            builder.setContentTitle(context.getString(R.string.notification_summary_title, count));
+        }
         logger.i("post summary pkg=" + packageName + " group=" + groupId
-                + " id=" + groupId.hashCode() + " channel=" + effectiveChannel);
+                + " id=" + groupId.hashCode() + " channel=" + effectiveChannel + " count=" + count);
         notify(context, groupId.hashCode(), packageName, builder, metaInfo);
     }
 
@@ -171,7 +184,9 @@ public class NotificationController {
 
         Notification notification = notify(context, notificationId, packageName, notificationBuilder, metaInfo);
 
-        updateSummaryNotification(context, metaInfo, packageName, notification.getGroup(), notificationId, -1);
+        if (!useSystemAutoGroup()) {
+            updateSummaryNotification(context, metaInfo, packageName, notification.getGroup(), notificationId, -1);
+        }
     }
 
     @NonNull
@@ -303,12 +318,14 @@ public class NotificationController {
                 getNotificationTag(container), notificationId);
 
         if (clearGroup) {
-            cancelTargetOrLocal(context, container.getPackageName(),
-                    getNotificationTag(container), notificationGroup.hashCode());
+            if (notificationGroup != null) {
+                cancelTargetOrLocal(context, container.getPackageName(),
+                        getNotificationTag(container), notificationGroup.hashCode());
+            }
             return;
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (!useSystemAutoGroup() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (notificationGroup != null) {
                 XmPushActionContainer copy = container.deepCopy();
                 try {
@@ -416,9 +433,7 @@ public class NotificationController {
                 extras.putParcelable("miui.appIcon", android.graphics.drawable.Icon.createWithBitmap(appIcon));
             }
             extras.putString("miui.opPkg", context.getPackageName());
-            if (Build.VERSION.SDK_INT >= 36) {
-                // Stock Android 16+ behaviour: do not let the platform pull our explicitly
-                // grouped notifications into a system-managed group.
+            if (Build.VERSION.SDK_INT >= 36 && !useSystemAutoGroup()) {
                 extras.putBoolean("miui_skipForceGroup", true);
             }
             builder.addExtras(extras);
