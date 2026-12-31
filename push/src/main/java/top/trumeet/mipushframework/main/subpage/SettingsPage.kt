@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -48,7 +47,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +69,6 @@ import com.xiaomi.xmsf.SettingUtils
 import com.xiaomi.xmsf.push.notification.MiPushNotificationListener
 import com.xiaomi.xmsf.utils.ConfigCenter
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.trumeet.common.utils.Utils
 import top.trumeet.mipushframework.MainPageOperation
@@ -523,7 +520,6 @@ private fun SettingsToggleRow(
 @Composable
 private fun MiPushBlock() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val preferences = remember(context) { ConfigCenter.getSharedPreferences(context) }
     var dropUninstalled by remember {
         mutableStateOf(preferences.getBoolean("DropMessagesForUninstalledPackages", true))
@@ -532,7 +528,6 @@ private fun MiPushBlock() {
         mutableStateOf(preferences.getBoolean("PullUpFrameworkOnPush", false))
     }
     var snapshot by remember { mutableStateOf<ZygiskHelper.Snapshot?>(null) }
-    var showProfileDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         snapshot = withContext(Dispatchers.IO) { ZygiskHelper.snapshot(true) }
@@ -573,55 +568,6 @@ private fun MiPushBlock() {
         ) {
             context.startActivity(Intent(context, ZygiskDbPage::class.java))
         }
-        SettingsDivider()
-        SettingsRow(
-            title = stringResource(R.string.settings_spoof_profile),
-            summary = stringResource(
-                R.string.settings_spoof_profile_summary,
-                snapshot?.profile ?: "-"
-            )
-        ) {
-            if (usable) showProfileDialog = true
-            else Toast.makeText(context, R.string.root_required, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    if (showProfileDialog) {
-        AlertDialog(
-            onDismissRequest = { showProfileDialog = false },
-            title = { Text(stringResource(R.string.settings_spoof_profile_dialog)) },
-            text = {
-                Column {
-                    ZygiskHelper.PROFILES.forEach { profile ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            ZygiskHelper.setProfile(context, profile)
-                                        }
-                                        snapshot = withContext(Dispatchers.IO) {
-                                            ZygiskHelper.snapshot(true)
-                                        }
-                                        showProfileDialog = false
-                                    }
-                                }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = snapshot?.profile == profile,
-                                onClick = null
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(profile)
-                        }
-                    }
-                }
-            },
-            confirmButton = {}
-        )
     }
 }
 
