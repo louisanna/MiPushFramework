@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
     <permission android:name="com.xiaomi.xmsf.permission.MIPUSH_RECEIVE" android:protectionLevel="signature" />
+    <permission android:name="com.xiaomi.xmsf.permission.MANAGER" android:protectionLevel="signature" />
 
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="com.xiaomi.xmsf.permission.MIPUSH_RECEIVE" />
@@ -38,12 +39,7 @@
         <activity android:name="top.trumeet.mipushframework.main.ZygiskDbPage" android:exported="false" />
 
         
-        <activity android:name="top.trumeet.mipushframework.wizard.WelcomeActivity" android:icon="@mipmap/ic_launcher" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+        <activity android:name="top.trumeet.mipushframework.wizard.WelcomeActivity" android:icon="@mipmap/ic_launcher" android:exported="true" />
         <activity android:name="top.trumeet.mipushframework.wizard.RequestPermissionPage" />
 
         <activity android:name="top.trumeet.mipushframework.main.MainPage" />
@@ -97,6 +93,10 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <service android:name="com.xiaomi.xmsf.push.notification.CoreManagerService"
+            android:exported="true"
+            android:permission="com.xiaomi.xmsf.permission.MANAGER" />
 
         <receiver android:name="com.xiaomi.xmsf.push.notification.NotificationTestReceiver"
             android:exported="true">
