@@ -4,6 +4,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -13,13 +14,23 @@ import android.util.Log;
 
 import com.nihility.utils.RegistrationHelper;
 import com.topjohnwu.superuser.Shell;
+import com.xiaomi.xmsf.SettingUtils;
 import com.xiaomi.xmsf.core.ICoreManager;
+import com.xiaomi.xmsf.utils.ConfigCenter;
+import com.xiaomi.xmsf.utils.LogUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.List;
 import java.util.Set;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.regex.Pattern;
 
 import top.trumeet.mipush.provider.db.EventDb;
 import top.trumeet.mipush.provider.db.RegisteredApplicationDb;
@@ -33,10 +44,13 @@ import top.trumeet.mipushframework.utils.ZygiskHelper;
  */
 public class CoreManagerService extends Service {
     private static final String TAG = "CoreManagerService";
-    public static final int API_VERSION = 1;
+    public static final int API_VERSION = 2;
     private static final String LISTENER_COMPONENT =
             "com.xiaomi.xmsf/com.xiaomi.xmsf.push.notification.MiPushNotificationListener";
     private static final String[] FGS_CHANNELS = {"fgs_compat", "connector_status", "status"};
+    private static final Pattern PACKAGE_NAME = Pattern.compile(
+            "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$");
+    private static final int LOG_TEXT_LIMIT = 60000;
 
     private final ICoreManager.Stub binder = new ICoreManager.Stub() {
         @Override
@@ -77,6 +91,56 @@ public class CoreManagerService extends Service {
         @Override
         public String repairAll() {
             return doRepairAll();
+        }
+
+        @Override
+        public String forceRegisterAll() {
+            return doForceRegisterAll();
+        }
+
+        @Override
+        public String listZygiskApps() {
+            return doListZygiskApps();
+        }
+
+        @Override
+        public String addZygiskApp(String packageName) {
+            return doAddZygiskApp(packageName);
+        }
+
+        @Override
+        public String removeZygiskApp(String packageName) {
+            return doRemoveZygiskApp(packageName);
+        }
+
+        @Override
+        public String getSettings() {
+            return doGetSettings();
+        }
+
+        @Override
+        public String setSetting(String key, String value) {
+            return doSetSetting(key, value);
+        }
+
+        @Override
+        public String setXmppServer(String server) {
+            return doSetXmppServer(server);
+        }
+
+        @Override
+        public String clearHistory() {
+            return doClearHistory();
+        }
+
+        @Override
+        public String clearLogs() {
+            return doClearLogs();
+        }
+
+        @Override
+        public String getLogText() {
+            return doGetLogText();
         }
     };
 
@@ -358,6 +422,255 @@ public class CoreManagerService extends Service {
             return o.toString();
         } catch (Throwable ignored) {
             return "{\"ok\":false}";
+        }
+    }
+
+    // ---------------- API v2 implementations ----------------
+
+    private String doForceRegisterAll() {
+        try {
+            SettingUtils.tryForceRegisterAllApplications();
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doListZygiskApps() {
+        try {
+            ZygiskHelper.Snapshot snap = ZygiskHelper.INSTANCE.snapshot(true);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("usable", snap.getUsable());
+            o.put("modulePresent", snap.getModulePresent());
+            JSONArray arr = new JSONArray();
+            Set<String> packages = snap.getPackages();
+            if (packages != null) {
+                List<String> sorted = new ArrayList<>(packages);
+                Collections.sort(sorted);
+                for (String p : sorted) arr.put(p);
+            }
+            o.put("packages", arr);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doAddZygiskApp(String packageName) {
+        try {
+            if (packageName == null || !PACKAGE_NAME.matcher(packageName.trim()).matches()) {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("error", "invalid package name");
+                return o.toString();
+            }
+            String pkg = packageName.trim();
+            boolean ok = ZygiskHelper.INSTANCE.addPackage(this, pkg);
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            o.put("packageName", pkg);
+            if (!ok) o.put("error", "write failed (root unavailable or module missing)");
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doRemoveZygiskApp(String packageName) {
+        try {
+            if (packageName == null || !PACKAGE_NAME.matcher(packageName.trim()).matches()) {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("error", "invalid package name");
+                return o.toString();
+            }
+            String pkg = packageName.trim();
+            boolean ok = ZygiskHelper.INSTANCE.removePackage(this, pkg);
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            o.put("packageName", pkg);
+            if (!ok) o.put("error", "write failed (root unavailable or module missing)");
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doGetSettings() {
+        try {
+            SharedPreferences prefs = ConfigCenter.getSharedPreferences(this);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("DropMessagesForUninstalledPackages",
+                    prefs.getBoolean("DropMessagesForUninstalledPackages", true));
+            o.put("PullUpFrameworkOnPush",
+                    prefs.getBoolean("PullUpFrameworkOnPush", false));
+            o.put("LogLevel", prefs.getString("LogLevel", "0"));
+            o.put("NotificationOnRegister",
+                    prefs.getBoolean("NotificationOnRegister", false));
+            o.put("ShowConfigurationListOnLoaded",
+                    prefs.getBoolean("ShowConfigurationListOnLoaded", false));
+            o.put("DebugMode", prefs.getBoolean("DebugMode", false));
+            o.put("ShowAllEvents", prefs.getBoolean("ShowAllEvents", false));
+            o.put("AccessMode", prefs.getString("AccessMode", "0"));
+            String host = SettingUtils.getXMPPServer(this);
+            o.put("XmppServer", host == null ? "" : host);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doSetSetting(String key, String value) {
+        try {
+            if (key == null) {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("error", "key is null");
+                return o.toString();
+            }
+            String k = key.trim();
+            String v = value == null ? "" : value.trim();
+            SharedPreferences.Editor editor = ConfigCenter.getSharedPreferences(this).edit();
+            switch (k) {
+                case "DropMessagesForUninstalledPackages":
+                case "PullUpFrameworkOnPush":
+                case "NotificationOnRegister":
+                case "ShowConfigurationListOnLoaded":
+                case "DebugMode":
+                case "ShowAllEvents":
+                    if (!"true".equalsIgnoreCase(v) && !"false".equalsIgnoreCase(v)) {
+                        JSONObject o = new JSONObject();
+                        o.put("ok", false);
+                        o.put("error", "boolean value required");
+                        return o.toString();
+                    }
+                    editor.putBoolean(k, Boolean.parseBoolean(v));
+                    break;
+                case "LogLevel":
+                    if (!v.matches("[0-5]")) {
+                        JSONObject o = new JSONObject();
+                        o.put("ok", false);
+                        o.put("error", "LogLevel must be 0..5");
+                        return o.toString();
+                    }
+                    editor.putString(k, v);
+                    break;
+                case "AccessMode":
+                    if (!"0".equals(v) && !"1".equals(v)) {
+                        JSONObject o = new JSONObject();
+                        o.put("ok", false);
+                        o.put("error", "AccessMode must be 0 or 1");
+                        return o.toString();
+                    }
+                    editor.putString(k, v);
+                    break;
+                default:
+                    JSONObject o = new JSONObject();
+                    o.put("ok", false);
+                    o.put("error", "setting not allowed: " + k);
+                    return o.toString();
+            }
+            boolean ok = editor.commit();
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            o.put("key", k);
+            o.put("value", v);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doSetXmppServer(String server) {
+        try {
+            String host = server == null ? "" : server.trim();
+            SettingUtils.setXMPPServer(this, host);
+            SettingUtils.sendXMPPReconnectRequest(this);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("XmppServer", host);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doClearHistory() {
+        try {
+            EventDb.deleteHistory();
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doClearLogs() {
+        try {
+            int deleted = 0;
+            File dir = new File(LogUtils.getLogFolder(this));
+            if (dir.isDirectory()) {
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile() && f.delete()) deleted++;
+                    }
+                }
+            }
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("deleted", deleted);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doGetLogText() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            File dir = new File(LogUtils.getLogFolder(this));
+            if (dir.isDirectory()) {
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    List<File> list = new ArrayList<>();
+                    for (File f : files) {
+                        if (f.isFile()) list.add(f);
+                    }
+                    Collections.sort(list, new Comparator<File>() {
+                        @Override
+                        public int compare(File a, File b) {
+                            return Long.compare(a.lastModified(), b.lastModified());
+                        }
+                    });
+                    for (File f : list) {
+                        if (sb.length() >= LOG_TEXT_LIMIT) break;
+                        try (BufferedReader reader = new BufferedReader(new FileReader(f))) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                sb.append(line).append('\n');
+                                if (sb.length() >= LOG_TEXT_LIMIT * 2) break;
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }
+            String text = sb.toString();
+            if (text.length() > LOG_TEXT_LIMIT) {
+                text = text.substring(text.length() - LOG_TEXT_LIMIT);
+            }
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("text", text);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
         }
     }
 }
