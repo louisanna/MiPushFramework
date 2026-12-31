@@ -14,10 +14,6 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
@@ -74,14 +70,12 @@ private fun SettingsApp() {
 private fun SettingsScreen() {
     Column {
         CleanUpBlock()
-        ExperimentalBlock()
         ConfigurationsBlock()
     }
 }
 
 @Composable
 fun ConfigurationsBlock() {
-    val context = LocalContext.current
     SettingsGroup(title = stringResource(R.string.settings_options)) {
         SettingsItem(
             title = stringResource(R.string.settings_notify_on_register),
@@ -105,49 +99,12 @@ fun ConfigurationsBlock() {
             defaultValue = false,
         )
         SettingsItem(
-            title = stringResource(R.string.settings_start_foreground_service),
-            summary = stringResource(R.string.settings_start_foreground_service_summary),
-            key = "StartForegroundService",
-            defaultValue = false,
-        ) {
-            SettingUtils.startMiPushServiceAsForegroundService(context)
-        }
-        SettingsItem(
             title = stringResource(R.string.pref_title_access_mode),
             summary = stringResource(R.string.pref_summary_access_mode),
             key = "AccessMode",
             values = stringArrayResource(R.array.pref_title_access_mode_list_titles),
             defaultValue = "0"
         )
-    }
-}
-
-@Composable
-private fun ExperimentalBlock() {
-    val context = LocalContext.current
-    val zygisk = remember { top.trumeet.mipushframework.utils.ZygiskHelper.snapshot(force = true) }
-
-    SettingsGroup(title = stringResource(R.string.settings_experimental)) {
-        SettingsItem(
-            title = stringResource(R.string.settings_mock_notification),
-            summary = stringResource(R.string.settings_mock_notification_summary)
-        ) {
-            SettingUtils.notifyMockNotification(context)
-        }
-
-        SettingsItem(
-            title = stringResource(R.string.settings_edit_db),
-            summary = if (zygisk.usable) {
-                stringResource(R.string.settings_edit_db_summary)
-            } else {
-                stringResource(R.string.settings_edit_db_unavailable)
-            },
-            enabled = zygisk.usable
-        ) {
-            context.startActivity(
-                android.content.Intent(context, ZygiskDbPage::class.java)
-            )
-        }
     }
 }
 
@@ -177,4 +134,3 @@ private fun SettingsPreview() {
     Utils.context = LocalContext.current
     SettingsApp()
 }
-
