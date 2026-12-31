@@ -1,7 +1,9 @@
 package com.xiaomi.xmsf.push.notification;
 
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.os.Build;
+import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.NotificationListenerService.RankingMap;
 import android.service.notification.StatusBarNotification;
@@ -62,6 +64,37 @@ public class MiPushNotificationListener extends NotificationListenerService {
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap) {
         handleRemoved(sbn);
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        handlePosted(sbn);
+    }
+
+    /**
+     * When the manager enabled "hide ongoing notification", cancel xmsf's own foreground
+     * service notifications as soon as they are (re)posted. Android raises FGS channels to LOW
+     * on startForeground, so a NONE channel alone cannot keep them hidden.
+     */
+    private void handlePosted(StatusBarNotification sbn) {
+        try {
+            if (sbn == null || !getPackageName().equals(sbn.getPackageName())) return;
+            Notification n = sbn.getNotification();
+            if (n == null) return;
+            if (Settings.Global.getInt(getContentResolver(), "mipush_hide_ongoing", 0) != 1) return;
+            String channel = n.getChannelId();
+            if (channel == null) return;
+            int id = sbn.getId();
+            if (id < 1 || id > 3) return;
+            if (channel.startsWith("fgs_compat") || channel.startsWith("connector_status")
+                    || channel.startsWith("status")) {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(id);
+                Log.i(TAG, "cancelled ongoing notification id=" + id + " channel=" + channel);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "handlePosted failed: " + t);
+        }
     }
 
     @Override
