@@ -298,4 +298,25 @@
     <string name="settings_edit_db_summary">管理 Zygisk 伪装应用列表</string>
     <string name="settings_edit_db_unavailable">未检测到 MiPush Zygisk 模块或 root 权限</string>
     <string name="notification_summary_title">%1$d 条通知</string>
+    <string name="settings_page_title">设置</string>
+    <string name="settings_page_subtitle">MiPush Framework 核心与模块配置</string>
+    <string name="settings_core_title">MiPush 核心</string>
+    <string name="settings_core_version">版本 %1$s · 构建 %2$s</string>
+    <string name="settings_core_status_panel">状态面板</string>
+    <string name="settings_core_status_panel_hint">详细状态与修复</string>
+    <string name="settings_core_listener">通知监听</string>
+    <string name="settings_core_root">Root</string>
+    <string name="settings_core_zygisk">Zygisk</string>
+    <string name="settings_core_connected">已连接</string>
+    <string name="settings_core_granted">已授权</string>
+    <string name="settings_core_not_granted">未授权</string>
+    <string name="settings_core_available">可用</string>
+    <string name="settings_core_unavailable">不可用</string>
+    <string name="settings_core_enabled">已启用</string>
+    <string name="settings_core_disabled">未启用</string>
+    <string name="settings_core_loading">读取核心状态…</string>
+    <string name="settings_core_read_failed">核心状态读取失败</string>
+    <string name="settings_core_xmpp_default">默认</string>
+    <string name="settings_core_dir_default">默认</string>
+    <string name="settings_core_current_host">当前连接：%1$s</string>
 </resources>
