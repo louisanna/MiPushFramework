@@ -42,7 +42,9 @@
         <activity android:name="top.trumeet.mipushframework.wizard.WelcomeActivity" android:icon="@mipmap/ic_launcher" android:exported="true" />
         <activity android:name="top.trumeet.mipushframework.wizard.RequestPermissionPage" />
 
-        <activity android:name="top.trumeet.mipushframework.main.MainPage" />
+        <activity android:name="top.trumeet.mipushframework.main.MainPage"
+            android:exported="true"
+            android:permission="com.xiaomi.xmsf.permission.MANAGER" />
 
         <activity android:name="top.trumeet.mipushframework.main.ApplicationInfoPage" android:configChanges="screenLayout|screenSize|orientation" />
 
