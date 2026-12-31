@@ -1,0 +1,21 @@
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'com.xiaomi.xmsf.core.api'
+    compileSdk 37
+
+    defaultConfig {
+        minSdk 21
+        targetSdk 37
+    }
+
+    buildFeatures {
+        buildConfig false
+        aidl true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
