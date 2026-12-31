@@ -316,4 +316,25 @@ This could be the application doing a reverse registration, or the registration 
     <string name="settings_edit_db_summary">Manage Zygisk spoofed packages</string>
     <string name="settings_edit_db_unavailable">MiPush Zygisk module or root not available</string>
     <string name="notification_summary_title">%1$d notifications</string>
+    <string name="settings_page_title">Settings</string>
+    <string name="settings_page_subtitle">MiPush Framework core &amp; module options</string>
+    <string name="settings_core_title">MiPush Core</string>
+    <string name="settings_core_version">Version %1$s · Build %2$s</string>
+    <string name="settings_core_status_panel">Status panel</string>
+    <string name="settings_core_status_panel_hint">Details &amp; repair</string>
+    <string name="settings_core_listener">Notification listener</string>
+    <string name="settings_core_root">Root</string>
+    <string name="settings_core_zygisk">Zygisk</string>
+    <string name="settings_core_connected">Connected</string>
+    <string name="settings_core_granted">Granted</string>
+    <string name="settings_core_not_granted">Not granted</string>
+    <string name="settings_core_available">Available</string>
+    <string name="settings_core_unavailable">Unavailable</string>
+    <string name="settings_core_enabled">Enabled</string>
+    <string name="settings_core_disabled">Disabled</string>
+    <string name="settings_core_loading">Reading core status…</string>
+    <string name="settings_core_read_failed">Failed to read core status</string>
+    <string name="settings_core_xmpp_default">Default</string>
+    <string name="settings_core_dir_default">Default</string>
+    <string name="settings_core_current_host">Current connection: %1$s</string>
 </resources>
