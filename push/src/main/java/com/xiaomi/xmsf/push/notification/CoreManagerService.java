@@ -1,0 +1,364 @@
+package com.xiaomi.xmsf.push.notification;
+
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
+
+import com.nihility.utils.RegistrationHelper;
+import com.topjohnwu.superuser.Shell;
+import com.xiaomi.xmsf.core.ICoreManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.List;
+import java.util.Set;
+
+import top.trumeet.mipush.provider.db.EventDb;
+import top.trumeet.mipush.provider.db.RegisteredApplicationDb;
+import top.trumeet.mipush.provider.entities.Event;
+import top.trumeet.mipush.provider.entities.RegisteredApplication;
+import top.trumeet.mipushframework.utils.ZygiskHelper;
+
+/**
+ * Privileged core IPC service for the external MiPush Manager APK. Protected by the
+ * signature-level permission com.xiaomi.xmsf.permission.MANAGER.
+ */
+public class CoreManagerService extends Service {
+    private static final String TAG = "CoreManagerService";
+    public static final int API_VERSION = 1;
+    private static final String LISTENER_COMPONENT =
+            "com.xiaomi.xmsf/com.xiaomi.xmsf.push.notification.MiPushNotificationListener";
+    private static final String[] FGS_CHANNELS = {"fgs_compat", "connector_status", "status"};
+
+    private final ICoreManager.Stub binder = new ICoreManager.Stub() {
+        @Override
+        public int getApiVersion() {
+            return API_VERSION;
+        }
+
+        @Override
+        public String getStatus() {
+            return buildStatus();
+        }
+
+        @Override
+        public String listApps() {
+            return buildApps();
+        }
+
+        @Override
+        public String listEvents() {
+            return buildEvents();
+        }
+
+        @Override
+        public String testNotify(String packageName, String title, String text) {
+            return doTestNotify(packageName, title, text);
+        }
+
+        @Override
+        public String forceRegister(String packageName) {
+            return doForceRegister(packageName);
+        }
+
+        @Override
+        public String setOngoingNotificationHidden(boolean hide) {
+            return doSetOngoingHidden(hide);
+        }
+
+        @Override
+        public String repairAll() {
+            return doRepairAll();
+        }
+    };
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return binder;
+    }
+
+    private boolean hasRoot() {
+        try {
+            Boolean granted = Shell.isAppGrantedRoot();
+            return granted != null && granted;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean isListenerGranted() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(),
+                    "enabled_notification_listeners");
+            return enabled != null && enabled.contains("com.xiaomi.xmsf/com.xiaomi.xmsf.push.notification.MiPushNotificationListener");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Ongoing notification is considered hidden only when every existing FGS channel is NONE. */
+    private boolean areOngoingChannelsHidden() {
+        try {
+            return Settings.Global.getInt(getContentResolver(), "mipush_hide_ongoing", 0) == 1;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private String getProp(String key) {
+        try {
+            Shell.Result r = Shell.cmd("getprop " + key).exec();
+            List<String> out = r.getOut();
+            return out.isEmpty() ? "" : out.get(0).trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private String buildStatus() {
+        JSONObject o = new JSONObject();
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            o.put("apiVersion", API_VERSION);
+            o.put("corePackage", getPackageName());
+            o.put("versionName", pi.versionName);
+            o.put("versionCode", pi.versionCode);
+            o.put("listenerGranted", isListenerGranted());
+            o.put("listenerConnected", MiPushNotificationListener.isConnected());
+            o.put("su", hasRoot());
+            o.put("zygiskEnabledProp", getProp("mipush.zygisk.enabled"));
+            boolean present = false;
+            boolean usable = false;
+            int zygiskCount = 0;
+            String profile = null;
+            try {
+                ZygiskHelper.Snapshot snap = ZygiskHelper.INSTANCE.snapshot(true);
+                present = snap.getModulePresent();
+                usable = snap.getUsable();
+                zygiskCount = snap.getPackages() == null ? 0 : snap.getPackages().size();
+                profile = snap.getProfile();
+            } catch (Throwable t) {
+                Log.w(TAG, "zygisk snapshot failed", t);
+            }
+            o.put("zygiskPresent", present);
+            o.put("zygiskUsable", usable);
+            o.put("zygiskPackageCount", zygiskCount);
+            o.put("zygiskProfile", profile == null ? JSONObject.NULL : profile);
+            o.put("ongoingHidden", areOngoingChannelsHidden());
+            o.put("registeredAppCount", RegisteredApplicationDb.getList(null).size());
+        } catch (Throwable t) {
+            try {
+                o.put("error", t.toString());
+            } catch (Throwable ignored) {
+            }
+        }
+        return o.toString();
+    }
+
+    private String buildApps() {
+        JSONArray arr = new JSONArray();
+        try {
+            Set<String> zygiskPackages = null;
+            try {
+                zygiskPackages = ZygiskHelper.INSTANCE.snapshot(false).getPackages();
+            } catch (Throwable ignored) {
+            }
+            List<RegisteredApplication> apps = RegisteredApplicationDb.getList(null);
+            if (apps != null) {
+                for (RegisteredApplication app : apps) {
+                    if (app == null) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("packageName", app.getPackageName() == null ? JSONObject.NULL : app.getPackageName());
+                    o.put("appName", app.getAppName() == null ? JSONObject.NULL : app.getAppName());
+                    o.put("registeredType", app.getRegisteredType());
+                    o.put("type", app.getType());
+                    boolean inZygisk = zygiskPackages != null && app.getPackageName() != null
+                            && zygiskPackages.contains(app.getPackageName());
+                    o.put("zygisk", inZygisk);
+                    arr.put(o);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "listApps failed", t);
+        }
+        return arr.toString();
+    }
+
+    private String buildEvents() {
+        JSONArray arr = new JSONArray();
+        try {
+            List<Event> events = EventDb.query(0, 40, null, null, null);
+            if (events != null) {
+                for (Event e : events) {
+                    if (e == null) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("packageName", e.getPkg() == null ? JSONObject.NULL : e.getPkg());
+                    o.put("type", e.getType());
+                    o.put("date", e.getDate());
+                    o.put("result", e.getResult());
+                    String info = e.getInfo();
+                    if (info != null && info.length() > 200) info = info.substring(0, 200);
+                    o.put("info", info == null ? JSONObject.NULL : info);
+                    arr.put(o);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "listEvents failed", t);
+        }
+        return arr.toString();
+    }
+
+    private String doTestNotify(String packageName, String title, String text) {
+        try {
+            NotificationController.test(this, packageName,
+                    title == null ? "测试通知" : title,
+                    text == null ? "来自 MiPush Manager 的测试通知" : text);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doForceRegister(String packageName) {
+        try {
+            RegistrationHelper.tryForceRegister(packageName);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doSetOngoingHidden(boolean hide) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("error", "Android 8+ required");
+                return o.toString();
+            }
+            // New foreground notifications pick a dedicated channel pair:
+            //   <base>_visible (IMPORTANCE_MIN) vs <base>_hidden (IMPORTANCE_NONE).
+            // Existing channels are never deleted (Android refuses that while an FGS uses them).
+            boolean changed = Shell.cmd("settings put global mipush_hide_ongoing " + (hide ? "1" : "0"))
+                    .exec().isSuccess();
+            // Best effort: clear currently displayed FGS notifications so hiding is immediate
+            // even before the services next restart their foreground state.
+            if (hide) {
+                try {
+                    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                    if (nm != null) {
+                        for (int id : new int[]{1, 2, 3}) {
+                            try {
+                                nm.cancel(id);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            JSONObject o = new JSONObject();
+            o.put("ok", changed);
+            o.put("hidden", hide);
+            o.put("note", "foreground notification channel switches on next service start");
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doRepairAll() {
+        JSONObject result = new JSONObject();
+        JSONArray steps = new JSONArray();
+        try {
+            if (!hasRoot()) {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("error", "root unavailable");
+                return o.toString();
+            }
+            String[] cmds = {
+                    "cmd notification allow_listener " + LISTENER_COMPONENT,
+                    "cmd appops set com.xiaomi.xmsf GET_USAGE_STATS allow",
+                    "cmd appops set com.xiaomi.xmsf SYSTEM_ALERT_WINDOW allow",
+                    "cmd deviceidle whitelist +com.xiaomi.xmsf",
+                    "pm grant com.xiaomi.xmsf android.permission.POST_NOTIFICATIONS"
+            };
+            boolean allOk = true;
+            for (String cmd : cmds) {
+                boolean ok = false;
+                try {
+                    ok = Shell.cmd(cmd).exec().isSuccess();
+                } catch (Throwable t) {
+                    Log.w(TAG, "repair cmd failed: " + cmd, t);
+                }
+                if (!ok) allOk = false;
+                steps.put(cmd + " => " + ok);
+            }
+            int uid = getApplicationInfo().uid;
+            boolean policyOk = false;
+            try {
+                String sql = "INSERT OR REPLACE INTO policies (uid, policy, until, logging, notification) VALUES ("
+                        + uid + ", 2, 0, 1, 1);";
+                Shell.Result r = Shell.cmd("magisk --sqlite \"" + sql + "\"").exec();
+                policyOk = r.isSuccess();
+            } catch (Throwable t) {
+                Log.w(TAG, "policy update failed", t);
+            }
+            steps.put("magisk policy uid=" + uid + " => " + policyOk);
+            if (!policyOk) allOk = false;
+            int delegates = 0;
+            try {
+                List<RegisteredApplication> apps = RegisteredApplicationDb.getList(null);
+                if (apps != null) {
+                    for (RegisteredApplication app : apps) {
+                        String pkg = app == null ? null : app.getPackageName();
+                        if (pkg == null || pkg.equals(getPackageName())) continue;
+                        try {
+                            if (NotificationTargetCompat.ensureDelegateViaRoot(pkg)) delegates++;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "delegate repair failed", t);
+            }
+            steps.put("delegate repaired/apps=" + delegates);
+            result.put("ok", allOk);
+            result.put("uid", uid);
+            result.put("delegates", delegates);
+            result.put("steps", steps);
+        } catch (Throwable t) {
+            try {
+                result.put("ok", false);
+                result.put("error", t.toString());
+                result.put("steps", steps);
+            } catch (Throwable ignored) {
+            }
+        }
+        return result.toString();
+    }
+
+    private static String errorJson(Throwable t) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", false);
+            o.put("error", String.valueOf(t));
+            return o.toString();
+        } catch (Throwable ignored) {
+            return "{\"ok\":false}";
+        }
+    }
+}
