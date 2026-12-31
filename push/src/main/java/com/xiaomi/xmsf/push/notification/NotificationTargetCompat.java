@@ -473,6 +473,15 @@ public final class NotificationTargetCompat {
                 android.util.Base64.NO_WRAP);
     }
 
+    /** Ensure the notification delegate for a target package is set to xmsf (root helper). */
+    public static boolean ensureDelegateViaRoot(String packageName) {
+        if (appContext == null || packageName == null) return false;
+        int uid = getPackageUid(packageName);
+        if (uid == -1) return false;
+        HelperResult r = runRootHelper(uid, "delegate " + packageName);
+        return r != null && r.exit == 0 && r.output.contains("DELEGATE_HELPER_OK");
+    }
+
     public static boolean notifyTarget(String packageName, String tag, int id, Notification notification) {
         if (!isAvailable() || appContext == null || notification == null) return false;
         try {
