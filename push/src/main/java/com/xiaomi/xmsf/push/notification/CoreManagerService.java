@@ -138,20 +138,19 @@ public class CoreManagerService extends Service {
             boolean present = false;
             boolean usable = false;
             int zygiskCount = 0;
-            String profile = null;
             try {
                 ZygiskHelper.Snapshot snap = ZygiskHelper.INSTANCE.snapshot(true);
                 present = snap.getModulePresent();
                 usable = snap.getUsable();
                 zygiskCount = snap.getPackages() == null ? 0 : snap.getPackages().size();
-                profile = snap.getProfile();
             } catch (Throwable t) {
                 Log.w(TAG, "zygisk snapshot failed", t);
             }
             o.put("zygiskPresent", present);
             o.put("zygiskUsable", usable);
             o.put("zygiskPackageCount", zygiskCount);
-            o.put("zygiskProfile", profile == null ? JSONObject.NULL : profile);
+            // 伪装版本（profile）从未被 Zygisk 模块实现，固定返回 null 保持旧管理器兼容。
+            o.put("zygiskProfile", JSONObject.NULL);
             o.put("ongoingHidden", areOngoingChannelsHidden());
             o.put("registeredAppCount", RegisteredApplicationDb.getList(null).size());
         } catch (Throwable t) {
