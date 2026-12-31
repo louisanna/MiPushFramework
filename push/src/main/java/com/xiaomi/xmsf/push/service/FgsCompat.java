@@ -7,6 +7,7 @@ import android.app.Service;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 
 /**
@@ -26,13 +27,18 @@ public final class FgsCompat {
         try {
             NotificationManager manager = (NotificationManager)
                     service.getSystemService(Service.NOTIFICATION_SERVICE);
+            String channelId = CHANNEL;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
+                boolean hide = Settings.Global.getInt(service.getContentResolver(),
+                        "mipush_hide_ongoing", 0) == 1;
+                channelId = hide ? CHANNEL + "_hidden" : CHANNEL + "_visible";
                 NotificationChannel channel = new NotificationChannel(
-                        CHANNEL, "推送服务", NotificationManager.IMPORTANCE_MIN);
+                        channelId, "推送服务",
+                        hide ? NotificationManager.IMPORTANCE_NONE : NotificationManager.IMPORTANCE_MIN);
                 manager.createNotificationChannel(channel);
             }
             Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    ? new Notification.Builder(service, CHANNEL)
+                    ? new Notification.Builder(service, channelId)
                     : new Notification.Builder(service);
             builder.setSmallIcon(android.R.drawable.stat_notify_sync)
                     .setContentTitle("推送服务")
