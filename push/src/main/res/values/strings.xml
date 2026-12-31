@@ -315,4 +315,5 @@ This could be the application doing a reverse registration, or the registration 
     <string name="settings_edit_db">Edit apps.db</string>
     <string name="settings_edit_db_summary">Manage Zygisk spoofed packages</string>
     <string name="settings_edit_db_unavailable">MiPush Zygisk module or root not available</string>
+    <string name="notification_summary_title">%1$d notifications</string>
 </resources>
