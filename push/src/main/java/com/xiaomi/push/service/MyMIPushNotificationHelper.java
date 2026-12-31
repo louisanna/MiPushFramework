@@ -330,8 +330,10 @@ public class MyMIPushNotificationHelper {
         notificationBuilder.setWhen(metaInfo.getMessageTs());
         notificationBuilder.setShowWhen(true);
 
-        String group = getGroupName(context, container);
-        notificationBuilder.setGroup(group);
+        if (!NotificationController.useSystemAutoGroup()) {
+            String group = getGroupName(context, container);
+            notificationBuilder.setGroup(group);
+        }
 
         Intent intentExtra = new Intent();
         intentExtra.putExtra(Constants.INTENT_NOTIFICATION_ID, notificationId);
