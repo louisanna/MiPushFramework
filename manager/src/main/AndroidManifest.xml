@@ -2,20 +2,26 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Signature-level permission: only a manager signed with the same release key as the
-         privileged core (com.xiaomi.xmsf) can bind its Manager service. -->
+         privileged core (com.xiaomi.xmsf) can bind its Manager service / open its UI. -->
     <uses-permission android:name="com.xiaomi.xmsf.permission.MANAGER" />
 
     <application
         android:allowBackup="false"
-        android:label="MiPush Manager">
+        android:icon="@mipmap/ic_app"
+        android:label="MiPush 管理器">
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="MiPush Manager">
+            android:label="MiPush 管理器">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".StatusActivity"
+            android:exported="true"
+            android:label="核心状态" />
     </application>
 </manifest>
