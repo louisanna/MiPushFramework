@@ -297,4 +297,5 @@
     <string name="settings_edit_db">编辑 apps.db</string>
     <string name="settings_edit_db_summary">管理 Zygisk 伪装应用列表</string>
     <string name="settings_edit_db_unavailable">未检测到 MiPush Zygisk 模块或 root 权限</string>
+    <string name="notification_summary_title">%1$d 条通知</string>
 </resources>
