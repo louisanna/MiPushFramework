@@ -12,7 +12,6 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.app.ServiceCompat;
 
-import com.nihility.Global;
 import com.xiaomi.xmsf.R;
 
 public class ForegroundHelper {
@@ -31,12 +30,11 @@ public class ForegroundHelper {
         } catch (Throwable ignored) {
             // Android 14+ 某些 FGS 类型/配额耗尽时启动会失败，不能让它拖垮服务创建
         }
-        if (!Global.ConfigCenter().isStartForegroundService()) {
-            // 被 startForegroundService 拉起后必须保持前台至少通过系统检查，
-            // 立即 stop 会触发 Stop FGS timeout，这里延迟 30 秒再移除通知。
-            new android.os.Handler(android.os.Looper.getMainLooper())
-                    .postDelayed(this::stopForegroundNotification, 30_000);
-        }
+        // 旧的 StartForegroundService（推送服务保活）偏好已废弃：前台服务只需满足
+        // 系统最短前台时间，30 秒后移除通知（立即 stop 会触发 Stop FGS timeout）。
+        // 隐藏/显示常驻通知由 mipush_hide_ongoing 的通道策略控制。
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(this::stopForegroundNotification, 30_000);
     }
 
     public void stopForegroundNotification() {
