@@ -308,8 +308,7 @@ public class StatusActivity extends Activity {
             b.append("Root: ").append(s.optBoolean("su") ? "可用" : "不可用").append("\n");
             b.append("Zygisk 模块: ").append(s.optBoolean("zygiskPresent") ? "已检测到" : "未检测到")
                     .append("；属性: ").append(s.optString("zygiskEnabledProp"))
-                    .append("；伪装应用: ").append(s.optInt("zygiskPackageCount"))
-                    .append("；profile: ").append(s.optString("zygiskProfile", "-")).append("\n");
+                    .append("；强制列表: ").append(s.optInt("zygiskPackageCount")).append(" 个应用\n");
             b.append("常驻通知: ").append(ongoingHidden ? "已隐藏" : "显示中").append("\n");
             b.append("已注册应用: ").append(s.optInt("registeredAppCount"));
             if (s.has("error")) b.append("\n错误: ").append(s.optString("error"));
