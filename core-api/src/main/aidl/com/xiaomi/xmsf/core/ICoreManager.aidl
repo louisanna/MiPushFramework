@@ -4,8 +4,13 @@ package com.xiaomi.xmsf.core;
  * Signature-protected IPC surface of the privileged core (com.xiaomi.xmsf) used by the
  * external MiPush Manager application (com.xiaomi.xmsf.manager). All complex payloads are
  * JSON strings to keep the AIDL surface small and backwards compatible.
+ *
+ * API v2 (1003003122+) adds forceRegisterAll, Zygisk list management, settings read/write,
+ * XMPP server update, history/log cleanup and log text export. Clients must check
+ * getApiVersion() before calling methods added after v1.
  */
 interface ICoreManager {
+    // ---- API v1 ----
     int getApiVersion();
     String getStatus();
     String listApps();
@@ -14,4 +19,16 @@ interface ICoreManager {
     String forceRegister(String packageName);
     String setOngoingNotificationHidden(boolean hide);
     String repairAll();
+
+    // ---- API v2 ----
+    String forceRegisterAll();
+    String listZygiskApps();
+    String addZygiskApp(String packageName);
+    String removeZygiskApp(String packageName);
+    String getSettings();
+    String setSetting(String key, String value);
+    String setXmppServer(String server);
+    String clearHistory();
+    String clearLogs();
+    String getLogText();
 }
