@@ -1,0 +1,43 @@
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply plugin: 'com.android.library'
+
+android {
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+
+    namespace 'top.trumeet.ui.common'
+    compileSdk 37
+
+    defaultConfig {
+        minSdk 21
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lintOptions {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
+    implementation "androidx.compose.ui:ui:1.4.0"
+    implementation "androidx.compose.foundation:foundation:1.4.0"
+    implementation "androidx.compose.material3:material3:1.0.0"
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variantBuilder ->
+        variantBuilder.enableUnitTest = true
+    }
+}
