@@ -98,7 +98,6 @@ private fun SettingsScreen() {
         item { CoreStatusCard() }
         item { ServiceConfigurationBlock() }
         item { MiPushBlock() }
-        item { DebugBlock() }
         item { AboutBlock() }
     }
 }
@@ -532,75 +531,6 @@ private fun SetConfigurationsDirectory() {
     }
 }
 
-@Composable
-private fun DebugBlock() {
-    val context = LocalContext.current
-
-    SettingsSection(title = stringResource(R.string.settings_debug)) {
-        SettingsRow(
-            title = stringResource(R.string.settings_get_log),
-            summary = stringResource(R.string.settings_get_log_summary),
-            showChevron = false
-        ) {
-            SettingUtils.shareLogs(context)
-        }
-        SettingsDivider()
-        LogLevelItem()
-        SettingsDivider()
-        SettingsRow(
-            title = stringResource(R.string.try_to_force_register_all_applications),
-            showChevron = false
-        ) {
-            SettingUtils.tryForceRegisterAllApplications()
-        }
-    }
-}
-
-@Composable
-private fun LogLevelItem() {
-    val context = LocalContext.current
-    val preferences = ConfigCenter.getSharedPreferences(context)
-    val labels = listOf("ALL", "DEBUG", "INFO", "WARN", "ERROR", "NONE")
-    var current by remember { mutableStateOf(preferences.getString("LogLevel", "0") ?: "0") }
-    var showDialog by remember { mutableStateOf(false) }
-    val currentIndex = current.toIntOrNull()?.coerceIn(0, labels.size - 1) ?: 0
-
-    SettingsRow(
-        title = stringResource(R.string.settings_log_level),
-        summary = stringResource(R.string.settings_log_level_summary, labels[currentIndex])
-    ) {
-        showDialog = true
-    }
-
-    if (showDialog) {
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text(stringResource(R.string.settings_log_level)) },
-            text = {
-                Column {
-                    labels.forEachIndexed { index, label ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    preferences.edit().putString("LogLevel", index.toString()).apply()
-                                    current = index.toString()
-                                    showDialog = false
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = index == currentIndex, onClick = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(label)
-                        }
-                    }
-                }
-            },
-            confirmButton = {}
-        )
-    }
-}
 
 @Composable
 private fun AboutBlock() {
