@@ -69,7 +69,6 @@ private fun SettingsApp() {
 @Composable
 private fun SettingsScreen() {
     Column {
-        CleanUpBlock()
         ConfigurationsBlock()
     }
 }
@@ -108,25 +107,6 @@ fun ConfigurationsBlock() {
     }
 }
 
-@Composable
-private fun CleanUpBlock() {
-    val context = LocalContext.current
-    SettingsGroup(title = stringResource(R.string.settings_clear)) {
-        SettingsItem(
-            title = stringResource(R.string.settings_clear_history),
-            summary = stringResource(R.string.settings_clear_history_summary)
-        ) {
-            SettingUtils.clearHistory(context)
-        }
-
-        SettingsItem(
-            title = stringResource(R.string.settings_clear_log),
-            summary = stringResource(R.string.settings_clear_log_summary)
-        ) {
-            SettingUtils.clearLog(context)
-        }
-    }
-}
 
 @Preview(showBackground = true)
 @Composable
