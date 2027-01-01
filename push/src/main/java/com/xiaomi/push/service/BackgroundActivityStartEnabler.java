@@ -59,12 +59,11 @@ public class BackgroundActivityStartEnabler {
     }
 
     private static @Nullable String tryGetValidPushStatusChannelId(Context context, NotificationManager nm) {
-        String channelId = CHANNEL_STATUS;
-        for (int channelPostfix = 0; ; ) {
+        // Never touch the base "status" channel here; only temporary channels status1..status16.
+        String channelId = CHANNEL_STATUS + "1";
+        for (int channelPostfix = 1; ; ) {
             @Nullable NotificationChannel channel = nm.getNotificationChannel(channelId);
             if (channel == null) {
-                if (CHANNEL_STATUS.equals(channelId)) // todo: need to fix to break infinite loop
-                    continue;     // Never create original channel "status" here.
                 channel = new NotificationChannel(channelId, context.getString(R.string.notification_category_alive), IMPORTANCE_LOW);
                 nm.createNotificationChannel(channel);
                 break;
@@ -89,6 +88,7 @@ public class BackgroundActivityStartEnabler {
             } else if (retries == 0) {
                 Log.e(TAG, "Failed to capture active notification.");
                 nm.cancel(TAG, 0);      // In case it's there but unable to be captured.
+                deleteAllTemporaryChannels(nm);
             } else {
                 Log.i(TAG, "Wait to capture active notification.");
                 scheduleCapture(nm, retries - 1);
@@ -100,6 +100,15 @@ public class BackgroundActivityStartEnabler {
         final String channelId = sWhitelistedNotification.getChannelId();
         if (!CHANNEL_STATUS.equals(channelId))
             nm.deleteNotificationChannel(channelId);        // Delete channel if it is temporary
+    }
+
+    private static void deleteAllTemporaryChannels(NotificationManager nm) {
+        for (int i = 1; i <= 16; i++) {
+            try {
+                nm.deleteNotificationChannel(CHANNEL_STATUS + i);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static boolean pushStatusInitializingNotificationExists() {
