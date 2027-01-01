@@ -685,6 +685,25 @@ private fun ManagerPanel(
                                         )
                                     })
                                 }
+                                SettingsDivider()
+                                SettingsRow(
+                                    title = "旧版管理界面",
+                                    summary = "应用 / 记录 / 配置（原三栏界面）",
+                                    enabled = true
+                                ) {
+                                    try {
+                                        context.startActivity(
+                                            Intent()
+                                                .setClassName(
+                                                    "com.xiaomi.xmsf",
+                                                    "top.trumeet.mipushframework.main.MainPage"
+                                                )
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    } catch (t: Throwable) {
+                                        toast(context, "无法打开旧版界面: ${t.message ?: t}")
+                                    }
+                                }
                             }
                         }
                         item {
