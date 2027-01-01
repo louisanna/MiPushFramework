@@ -116,21 +116,26 @@ public class MiPushFrameworkApp extends Application {
     private void notifyDozeWhiteListRequest(NotificationManagerCompat manager) {
         createWarnChannel(manager);
 
-        Intent removeDozeActivityIntent = new Intent().setComponent(
-                new ComponentName(Constants.SERVICE_APP_NAME, Constants.REMOVE_DOZE_COMPONENT_NAME));
-        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0,
-                removeDozeActivityIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new NotificationCompat.Builder(this, CHANNEL_WARN)
+        PendingIntent pendingIntent = null;
+        Intent managerIntent = getPackageManager().getLaunchIntentForPackage("com.xiaomi.xmsf.manager");
+        if (managerIntent != null) {
+            managerIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            pendingIntent = PendingIntent.getActivity(this, 0,
+                    managerIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        }
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_WARN)
                 .setContentInfo(getString(R.string.wizard_title_doze_whitelist))
                 .setContentTitle(getString(R.string.wizard_title_doze_whitelist))
                 .setContentText(getString(R.string.wizard_descr_doze_whitelist))
                 .setTicker(getString(R.string.wizard_descr_doze_whitelist))
                 .setSmallIcon(R.drawable.ic_notifications_black_24dp)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setContentIntent(pendingIntent)
                 .setShowWhen(true)
-                .setAutoCancel(true)
-                .build();
+                .setAutoCancel(true);
+        if (pendingIntent != null) {
+            builder.setContentIntent(pendingIntent);
+        }
+        Notification notification = builder.build();
         manager.notify(getClass().getSimpleName(), 100, notification);  // Use tag to avoid conflict with push notifications.
     }
 

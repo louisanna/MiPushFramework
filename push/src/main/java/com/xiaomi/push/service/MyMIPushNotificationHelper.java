@@ -178,8 +178,12 @@ public class MyMIPushNotificationHelper {
      */
     private static void pullUpFramework(Context context) {
         try {
-            Intent intent = new Intent();
-            intent.setClassName(context.getPackageName(), "top.trumeet.mipushframework.main.MainPage");
+            Intent intent = context.getPackageManager()
+                    .getLaunchIntentForPackage("com.xiaomi.xmsf.manager");
+            if (intent == null) {
+                logger.w("pull up framework skipped: manager not installed");
+                return;
+            }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             context.startActivity(intent);
             logger.d("pull up framework on push");

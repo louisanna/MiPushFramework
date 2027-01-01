@@ -1,4 +1,3 @@
-apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 apply plugin: 'com.android.library'
 
 
@@ -69,16 +68,11 @@ android {
         abortOnError false
     }
 
-
-    buildFeatures {
-        compose true
-    }
         namespace 'com.xiaomi.xmsf'
 }
 
 dependencies {
 implementation project(':core-api')
-implementation project(':ui-common')
 // modules {
     implementation project(':common')
     implementation project(':condom')
@@ -122,17 +116,6 @@ implementation project(':ui-common')
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
     implementation 'androidx.palette:palette:1.0.0'
 
-
-    implementation "androidx.compose.ui:ui:1.4.0"
-    implementation "androidx.compose.material3:material3:1.0.0"
-    implementation "androidx.compose.ui:ui-tooling-preview:1.4.0"
-    implementation "androidx.compose.ui:ui-tooling:1.4.0"
-    implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.6.1"
-    implementation "androidx.activity:activity-compose:1.7.0"
-    implementation 'androidx.navigation:navigation-compose:2.6.0'
-    implementation "org.jetbrains:markdown:0.7.3"
-    implementation "com.google.accompanist:accompanist-swiperefresh:0.30.1"
-
     // Support
     implementation 'androidx.appcompat:appcompat:1.5.0'
 // }
@@ -146,6 +129,5 @@ androidComponents {
 }
 
 dependencies {
-    implementation "androidx.compose.foundation:foundation:1.4.0"
     implementation "org.aspectj:aspectjrt:1.9.22"
 }

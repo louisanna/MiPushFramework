@@ -31,4 +31,17 @@ interface ICoreManager {
     String clearHistory();
     String clearLogs();
     String getLogText();
+
+    // ---- API v3 ----
+    String queryApps(String query);
+    String getAppDetail(String packageName);
+    String removeRegistration(String packageName);
+    String retryForceRegister(String packageName);
+    String setAppNotificationOnRegister(String packageName, boolean enabled);
+    String queryEvents(long lastId, int size, String packageName, String query);
+    String getEventContent(long eventId);
+    String getXmppServerHint();
+    String getConfigurationDirectory();
+    String setConfigurationDirectory(String uri);
+    String getCoreAbout();
 }

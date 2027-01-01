@@ -1,6 +1,6 @@
 id=mipushframework_ours
 name=MiPushFramework Ours (DEV + Zygisk)
 version=0.3.0-dev
-versionCode=1003003125
+versionCode=1003003127
 author=louisanna-fork
-description=Merged Magisk module: forked MiPushFramework priv-app core (1003003125, ICoreManager API v2) + external manager com.xiaomi.xmsf.manager 0.2.1 (opens unified Compose core panel directly; legacy three-tab UI available inside; deduplicated settings; legacy notification channel cleanup) + MiPush Zygisk spoof-only (apps.db) for Android 17.
+description=Merged Magisk module: headless forked MiPushFramework priv-app core (1003003127, ICoreManager API v3, no UI Activity and no Compose) + external manager com.xiaomi.xmsf.manager 0.3.1 (the only UI: apps/events/settings three-tab HyperOS cards, deep settings integration, background cached state) + MiPush Zygisk spoof-only (apps.db) for Android 17.

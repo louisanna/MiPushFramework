@@ -95,12 +95,6 @@ public class SettingUtils {
         return Global.ConfigCenter().getConfigurationDirectory(context);
     }
 
-    public static void shareLogs(Context context) {
-        context.startActivity(new Intent()
-                .setComponent(new ComponentName(Constants.SERVICE_APP_NAME,
-                        Constants.SHARE_LOG_COMPONENT_NAME)));
-    }
-
     public static @NonNull Uri saveConfigurationUri(Context context, Intent data) {
         Uri uri = data.getData();
         setConfigurationDirectory(context, uri);

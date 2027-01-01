@@ -2,28 +2,27 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Signature-level permission: only a manager signed with the same release key as the
-         privileged core (com.xiaomi.xmsf) can bind its Manager service / open its UI. -->
+         privileged core (com.xiaomi.xmsf) can bind its Manager service. -->
     <uses-permission android:name="com.xiaomi.xmsf.permission.MANAGER" />
 
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_app"
         android:label="MiPush 管理器">
+        <!-- The manager is the only UI. It runs the legacy three-tab UI (apps / events /
+             settings) inside this process and talks to the headless core over AIDL.
+             No persistent service/wakelock: when it goes to background the activity stops,
+             the core binding is released and the process becomes a cached process. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:label="MiPush 管理器">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".StatusActivity"
-            android:launchMode="singleTask"
-            android:exported="true"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
-            android:label="核心管理" />
     </application>
 </manifest>

@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.content.pm.PackageInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -13,6 +14,7 @@ import android.provider.Settings;
 import android.util.Log;
 
 import com.nihility.utils.RegistrationHelper;
+import com.nihility.Global;
 import com.topjohnwu.superuser.Shell;
 import com.xiaomi.xmsf.SettingUtils;
 import com.xiaomi.xmsf.core.ICoreManager;
@@ -44,7 +46,7 @@ import top.trumeet.mipushframework.utils.ZygiskHelper;
  */
 public class CoreManagerService extends Service {
     private static final String TAG = "CoreManagerService";
-    public static final int API_VERSION = 2;
+    public static final int API_VERSION = 3;
     private static final String LISTENER_COMPONENT =
             "com.xiaomi.xmsf/com.xiaomi.xmsf.push.notification.MiPushNotificationListener";
     private static final String[] FGS_CHANNELS = {"fgs_compat", "connector_status", "status"};
@@ -142,6 +144,63 @@ public class CoreManagerService extends Service {
         public String getLogText() {
             return doGetLogText();
         }
+
+        @Override
+        public String queryApps(String query) {
+            return top.trumeet.mipushframework.main.subpage.CoreAppQuery.queryApps(CoreManagerService.this, query);
+        }
+
+        @Override
+        public String getAppDetail(String packageName) {
+            return top.trumeet.mipushframework.main.subpage.CoreAppQuery.getAppDetail(CoreManagerService.this, packageName);
+        }
+
+        @Override
+        public String removeRegistration(String packageName) {
+            return top.trumeet.mipushframework.main.subpage.CoreAppQuery.removeRegistration(CoreManagerService.this, packageName);
+        }
+
+        @Override
+        public String retryForceRegister(String packageName) {
+            return top.trumeet.mipushframework.main.subpage.CoreAppQuery.retryForceRegister(CoreManagerService.this, packageName);
+        }
+
+        @Override
+        public String setAppNotificationOnRegister(String packageName, boolean enabled) {
+            return top.trumeet.mipushframework.main.subpage.CoreAppQuery.setAppNotificationOnRegister(
+                    CoreManagerService.this, packageName, enabled);
+        }
+
+        @Override
+        public String queryEvents(long lastId, int size, String packageName, String query) {
+            return top.trumeet.mipushframework.main.subpage.CoreEventQuery.queryEvents(
+                    CoreManagerService.this, lastId, size, packageName, query);
+        }
+
+        @Override
+        public String getEventContent(long eventId) {
+            return top.trumeet.mipushframework.main.subpage.CoreEventQuery.getEventContent(CoreManagerService.this, eventId);
+        }
+
+        @Override
+        public String getXmppServerHint() {
+            return doGetXmppServerHint();
+        }
+
+        @Override
+        public String getConfigurationDirectory() {
+            return doGetConfigurationDirectory();
+        }
+
+        @Override
+        public String setConfigurationDirectory(String uri) {
+            return doSetConfigurationDirectory(uri);
+        }
+
+        @Override
+        public String getCoreAbout() {
+            return doGetCoreAbout();
+        }
     };
 
     @Override
@@ -216,7 +275,23 @@ public class CoreManagerService extends Service {
             // 伪装版本（profile）从未被 Zygisk 模块实现，固定返回 null 保持旧管理器兼容。
             o.put("zygiskProfile", JSONObject.NULL);
             o.put("ongoingHidden", areOngoingChannelsHidden());
-            o.put("registeredAppCount", RegisteredApplicationDb.getList(null).size());
+            // 与旧「应用」页的统计口径保持一致：只统计「已安装且已注册」的应用；
+            // 数据库里可能还有未注册/已卸载的展示记录，单独放入 appRecordCount。
+            List<RegisteredApplication> recordList = RegisteredApplicationDb.getList(null);
+            int registeredCount = 0;
+            int recordCount = 0;
+            if (recordList != null) {
+                recordCount = recordList.size();
+                for (RegisteredApplication app : recordList) {
+                    if (app != null
+                            && app.getRegisteredType() == RegisteredApplication.RegisteredType.Registered
+                            && top.trumeet.common.utils.Utils.isAppInstalled(app.getPackageName())) {
+                        registeredCount++;
+                    }
+                }
+            }
+            o.put("registeredAppCount", registeredCount);
+            o.put("appRecordCount", recordCount);
         } catch (Throwable t) {
             try {
                 o.put("error", t.toString());
@@ -518,6 +593,8 @@ public class CoreManagerService extends Service {
             o.put("AccessMode", prefs.getString("AccessMode", "0"));
             String host = SettingUtils.getXMPPServer(this);
             o.put("XmppServer", host == null ? "" : host);
+            Uri dir = SettingUtils.getConfigurationDirectory(this);
+            o.put("ConfigurationDirectory", dir == null ? "" : dir.toString());
             return o.toString();
         } catch (Throwable t) {
             return errorJson(t);
@@ -668,6 +745,84 @@ public class CoreManagerService extends Service {
             JSONObject o = new JSONObject();
             o.put("ok", true);
             o.put("text", text);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    // ---------------- API v3 implementations ----------------
+
+    private String doGetXmppServerHint() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("hint", SettingUtils.getXMPPServerHint());
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doGetConfigurationDirectory() {
+        try {
+            Uri dir = SettingUtils.getConfigurationDirectory(this);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("uri", dir == null ? "" : dir.toString());
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doSetConfigurationDirectory(String uriString) {
+        JSONObject o = new JSONObject();
+        try {
+            if (uriString == null || uriString.trim().isEmpty()) {
+                boolean ok = ConfigCenter.getSharedPreferences(this).edit()
+                        .remove("ConfigurationDirectory").commit();
+                o.put("ok", ok);
+                o.put("uri", "");
+                return o.toString();
+            }
+            Uri uri = Uri.parse(uriString.trim());
+            boolean ok;
+            String warning = null;
+            try {
+                SettingUtils.setConfigurationDirectory(this, uri);
+                ok = true;
+            } catch (Throwable t) {
+                // SAF persistable permission belongs to the manager UID; keep the preference
+                // and try to reload anyway (the core may still be able to read via other means).
+                warning = "核心进程无法持久化该目录授权（管理器与核心 UID 不同），已保存路径并尝试重新加载：" + t;
+                ok = ConfigCenter.getSharedPreferences(this).edit()
+                        .putString("ConfigurationDirectory", uri.toString()).commit();
+                try {
+                    Global.ConfigCenter().loadConfigurations(this);
+                } catch (Throwable t2) {
+                    warning = warning + "；重新加载失败：" + t2;
+                }
+            }
+            o.put("ok", ok);
+            o.put("uri", uri.toString());
+            if (warning != null) o.put("warning", warning);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doGetCoreAbout() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("versionName", pi.versionName);
+            o.put("versionCode", pi.versionCode);
+            o.put("apiVersion", API_VERSION);
+            o.put("flavor", com.xiaomi.xmsf.Config.FLAVOR);
+            o.put("buildType", com.xiaomi.xmsf.Config.BUILD_TYPE);
             return o.toString();
         } catch (Throwable t) {
             return errorJson(t);

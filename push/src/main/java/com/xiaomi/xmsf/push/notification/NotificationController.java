@@ -40,7 +40,6 @@ import com.xiaomi.xmsf.utils.ColorUtil;
 
 import top.trumeet.common.utils.CustomConfiguration;
 import top.trumeet.common.utils.ImgUtils;
-import top.trumeet.mipushframework.main.AdvancedSettingsPage;
 
 import java.util.List;
 
@@ -540,17 +539,18 @@ public class NotificationController {
         localBuilder.setWhen(System.currentTimeMillis());
         localBuilder.setShowWhen(true);
 
-        Intent notifyIntent = new Intent(context, AdvancedSettingsPage.class);
-        // Set the Activity to start in a new, empty task
-        notifyIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        // Create the PendingIntent
-        PendingIntent notifyPendingIntent = PendingIntent.getActivity(
-                context, 0, notifyIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_IMMUTABLE
-        );
-
-        localBuilder.setContentIntent(notifyPendingIntent);
+        // The core no longer ships any UI. Tapping the test notification opens the
+        // standalone manager (the only UI); skip the content intent when it is absent.
+        Intent notifyIntent = context.getPackageManager()
+                .getLaunchIntentForPackage("com.xiaomi.xmsf.manager");
+        if (notifyIntent != null) {
+            notifyIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent notifyPendingIntent = PendingIntent.getActivity(
+                    context, 0, notifyIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            localBuilder.setContentIntent(notifyPendingIntent);
+        }
 
         NotificationController.publish(context, new PushMetaInfo(), id, packageName, localBuilder);
     }
