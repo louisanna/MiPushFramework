@@ -126,6 +126,8 @@ class ManagerController(
         errorText = null
         busy = false
         busyLabel = ""
+        // Drop decoded launcher icons as well so the stopped process stays small.
+        AppIconCache.clear()
         Log.i(TAG, "background: released core binding and cached data")
     }
 

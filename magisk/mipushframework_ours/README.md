@@ -16,7 +16,7 @@ service.sh                                                        开机等待 b
 uninstall.sh                                                      清理 /data/adb/mipush_zygisk
 ```
 
-配置目录保持 `/data/adb/mipush_zygisk`。管理器 APK 单独安装（`MiPush-Manager-0.3.1-dev.apk`，不随 Magisk 模块刷入）。
+配置目录保持 `/data/adb/mipush_zygisk`。管理器 APK 单独安装（`MiPush-Manager-0.3.2-dev.apk`，不随 Magisk 模块刷入）。
 
 ## 架构：核心无 UI + 管理器唯一 UI
 
@@ -81,10 +81,11 @@ String getCoreAbout();                           // {ok, packageName, versionNam
 - 管理器按 `getApiVersion()` 门控：旧核心（<v3）时应用/记录页提示核心接口过旧并禁用 v3 功能，不崩溃。
 - 配置目录（SAF DocumentTree Uri）的跨 UID 读取可能失败：`setConfigurationDirectory` 保存 prefs 并尝试 `ConfigCenter().loadConfigurations(this)`；失败时返回 `warning`，管理器 Toast 提示，不会静默报错。
 
-## 外部管理器 `com.xiaomi.xmsf.manager` 0.3.1-dev（1003000007）
+## 外部管理器 `com.xiaomi.xmsf.manager` 0.3.2-dev（1003000008）
 
 - 唯一界面：`MainActivity` → 应用 / 记录 / 设置。
-- **应用 Tab**：统计卡片（已注册 / 未注册 / 已卸载 / 强制伪装）、搜索（名称/包名）、状态筛选、应用列表（状态色、Zygisk 标签、最近推送）、提示忽略数。点按进入 `AppDetailScreen`：
+- **应用 Tab**：统计卡片（已注册 / 未注册 / 已卸载 / 强制伪装）、搜索（名称/包名）、状态筛选、应用列表（**真实应用图标**、状态色、Zygisk 标签、最近推送）、提示忽略数。点按进入 `AppDetailScreen`：
+  - 应用列表与详情顶部使用系统真实应用图标：后台线程通过 `PackageManager.getApplicationIcon(pkg)` 加载并转换为 Bitmap，`LruCache`（64 项）缓存；加载中、已卸载或取图失败时回退到状态色首字头像。管理器 Manifest 声明 `android.permission.QUERY_ALL_PACKAGES` 以读取所有应用图标。
   - 真实 `getAppDetail` 数据：注册状态、最近推送
   - 操作：重试注册、强制注册、最近事件（跳记录页并按 pkg 筛选）、系统通知设置（应用通知管理页）、系统应用信息（应用详情页）、已卸载应用删除注册记录（确认）
   - 开关：应用注册时显示通知（`setAppNotificationOnRegister`）、Zygisk 强制注册（`addZygiskApp/removeZygiskApp`）
@@ -106,6 +107,7 @@ String getCoreAbout();                           // {ok, packageName, versionNam
   - 将 `core` 置空、`connected=false`
   - 取消应用/事件/Zygisk 加载 Job，递增防竞态序号
   - 清空 `apps`、`events`、`zygiskPackages`、`status`、`settings`、`xmppHint`、错误/忙碌状态
+  - 清空 `AppIconCache`（已解码的应用图标）
   - `Log.i("MiPushManager", "background: released core binding and cached data")`
 - `MainActivity.onTrimMemory` 记录系统内存回调级别（实测 Home 后收到 `level=20`，即 `TRIM_MEMORY_UI_HIDDEN`）。
 - 实测（Android 17 平板 2560×1600）：
@@ -153,7 +155,7 @@ String getCoreAbout();                           // {ok, packageName, versionNam
 
 1. Magisk 中开启 Zygisk（若未开启需重启）。
 2. 刷入合并模块 zip（或解压到 `/data/adb/modules/mipushframework_ours`）并重启；核心为无 UI 后台服务。
-3. `adb install -r MiPush-Manager-0.3.1-dev.apk`（与核心同签名，签名级 `MANAGER` 权限）。
+3. `adb install -r MiPush-Manager-0.3.2-dev.apk`（与核心同签名，签名级 `MANAGER` 权限）。
 4. 桌面「MiPush 管理器」图标直接进入应用 / 记录 / 设置三栏界面；核心没有启动器和管理界面。
 
 ## 回滚

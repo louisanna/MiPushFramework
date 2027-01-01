@@ -238,19 +238,14 @@ private fun AppRow(app: JSONObject, palette: StatusPalette, onClick: (JSONObject
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(42.dp)
-                .background(color.copy(alpha = 0.16f), RoundedCornerShape(13.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = name.take(1),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = color
-            )
-        }
+        AppIcon(
+            packageName = pkg,
+            name = name,
+            fallbackColor = color,
+            size = 42.dp,
+            corner = 13.dp,
+            textStyle = MaterialTheme.typography.titleMedium
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -420,19 +415,14 @@ fun AppDetailScreen(
             item {
                 SettingsInfoCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(48.dp)
-                                .background(color.copy(alpha = 0.16f), RoundedCornerShape(15.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = appName.take(1),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = color
-                            )
-                        }
+                        AppIcon(
+                            packageName = pkg,
+                            name = appName,
+                            fallbackColor = color,
+                            size = 48.dp,
+                            corner = 15.dp,
+                            textStyle = MaterialTheme.typography.titleLarge
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(

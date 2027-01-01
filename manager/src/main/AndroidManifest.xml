@@ -4,6 +4,8 @@
     <!-- Signature-level permission: only a manager signed with the same release key as the
          privileged core (com.xiaomi.xmsf) can bind its Manager service. -->
     <uses-permission android:name="com.xiaomi.xmsf.permission.MANAGER" />
+    <!-- Needed for the app tab to show each app's real launcher icon. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
