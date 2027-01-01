@@ -65,6 +65,7 @@ public class MiPushFrameworkApp extends Application {
 
         NotificationManagerEx.init(getApplicationContext());
         com.xiaomi.xmsf.push.notification.NotificationTargetCompat.init(getApplicationContext());
+        com.nihility.service.ForegroundHelper.cleanupLegacyChannels(getApplicationContext());
 
 
         installCondom();
