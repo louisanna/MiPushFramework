@@ -44,4 +44,8 @@ interface ICoreManager {
     String getConfigurationDirectory();
     String setConfigurationDirectory(String uri);
     String getCoreAbout();
+
+    // ---- API v4 ----
+    String getZygiskDeviceModel();
+    String setZygiskDeviceModel(String model);
 }

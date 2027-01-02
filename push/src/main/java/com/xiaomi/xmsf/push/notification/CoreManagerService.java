@@ -46,7 +46,7 @@ import top.trumeet.mipushframework.utils.ZygiskHelper;
  */
 public class CoreManagerService extends Service {
     private static final String TAG = "CoreManagerService";
-    public static final int API_VERSION = 3;
+    public static final int API_VERSION = 4;
     private static final String LISTENER_COMPONENT =
             "com.xiaomi.xmsf/com.xiaomi.xmsf.push.notification.MiPushNotificationListener";
     private static final String[] FGS_CHANNELS = {"fgs_compat", "connector_status", "status"};
@@ -201,6 +201,16 @@ public class CoreManagerService extends Service {
         public String getCoreAbout() {
             return doGetCoreAbout();
         }
+
+        @Override
+        public String getZygiskDeviceModel() {
+            return doGetZygiskDeviceModel();
+        }
+
+        @Override
+        public String setZygiskDeviceModel(String model) {
+            return doSetZygiskDeviceModel(model);
+        }
     };
 
     @Override
@@ -274,6 +284,7 @@ public class CoreManagerService extends Service {
             o.put("zygiskPackageCount", zygiskCount);
             // 伪装版本（profile）从未被 Zygisk 模块实现，固定返回 null 保持旧管理器兼容。
             o.put("zygiskProfile", JSONObject.NULL);
+            o.put("zygiskDeviceModel", ZygiskHelper.INSTANCE.getDeviceModel());
             o.put("ongoingHidden", areOngoingChannelsHidden());
             // 与旧「应用」页的统计口径保持一致：只统计「已安装且已注册」的应用；
             // 数据库里可能还有未注册/已卸载的展示记录，单独放入 appRecordCount。
@@ -823,6 +834,34 @@ public class CoreManagerService extends Service {
             o.put("apiVersion", API_VERSION);
             o.put("flavor", com.xiaomi.xmsf.Config.FLAVOR);
             o.put("buildType", com.xiaomi.xmsf.Config.BUILD_TYPE);
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doGetZygiskDeviceModel() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("model", ZygiskHelper.INSTANCE.getDeviceModel());
+            return o.toString();
+        } catch (Throwable t) {
+            return errorJson(t);
+        }
+    }
+
+    private String doSetZygiskDeviceModel(String model) {
+        try {
+            String value = model == null ? "" : model.trim().toLowerCase(java.util.Locale.ROOT);
+            boolean ok = ZygiskHelper.INSTANCE.setDeviceModel(value);
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            if (ok) {
+                o.put("model", value);
+            } else {
+                o.put("error", "invalid model or root/Zygisk module unavailable");
+            }
             return o.toString();
         } catch (Throwable t) {
             return errorJson(t);

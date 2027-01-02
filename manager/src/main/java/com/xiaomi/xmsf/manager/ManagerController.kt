@@ -53,6 +53,7 @@ class ManagerController(
     var zygiskUsable by mutableStateOf(false)
     var zygiskLoaded by mutableStateOf(false)
     var xmppHint by mutableStateOf("")
+    var zygiskDeviceModel by mutableStateOf("")
 
     var busy by mutableStateOf(false)
         private set
@@ -123,6 +124,7 @@ class ManagerController(
         status = null
         settings = null
         xmppHint = ""
+        zygiskDeviceModel = ""
         errorText = null
         busy = false
         busyLabel = ""
@@ -160,6 +162,17 @@ class ManagerController(
             settings = data.second
             xmppHint = data.third
             apiVersion = data.first.optInt("apiVersion", apiVersion)
+            zygiskDeviceModel = if (apiVersion >= 4) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        JSONObject(c.getZygiskDeviceModel()).optString("model", "")
+                    }
+                } catch (t: Throwable) {
+                    ""
+                }
+            } else {
+                ""
+            }
             errorText = null
         } catch (t: CancellationException) {
             throw t

@@ -77,4 +77,43 @@ object ZygiskHelper {
         if (ok) cache = null
         return ok
     }
+
+    private const val DEVICE_CONF = "/data/adb/mipush_zygisk/device.conf"
+    const val DEVICE_MODEL_DEFAULT = "foldable"
+    private val DEVICE_MODELS = setOf("foldable", "tablet", "phone")
+
+    /** Reads `device=foldable|tablet|phone` from device.conf; falls back to foldable. */
+    fun getDeviceModel(): String {
+        if (!hasRoot()) return DEVICE_MODEL_DEFAULT
+        val lines = shell("cat $DEVICE_CONF 2>/dev/null")
+        for (raw in lines) {
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) continue
+            val idx = line.indexOf('=')
+            if (idx <= 0) continue
+            val key = line.substring(0, idx).trim()
+            if (!key.equals("device", true) && !key.equals("profile", true) && !key.equals("model", true)) {
+                continue
+            }
+            val value = line.substring(idx + 1).trim().lowercase()
+            if (value in DEVICE_MODELS) return value
+        }
+        return DEVICE_MODEL_DEFAULT
+    }
+
+    /** Writes the selected global Zygisk device profile into device.conf via root. */
+    fun setDeviceModel(model: String): Boolean {
+        val value = model.trim().lowercase()
+        if (value !in DEVICE_MODELS) return false
+        if (!hasRoot()) return false
+        if (shell("test -d $CONFIG_DIR && echo yes").isEmpty()) return false
+        val result = Shell.cmd(
+            "printf '%s\\n' '# MiPush Zygisk device spoof config' '# Options: foldable | tablet | phone (all HyperOS)' 'device=$value' > $DEVICE_CONF.tmp",
+            "chown 0:0 $DEVICE_CONF.tmp",
+            "chmod 600 $DEVICE_CONF.tmp",
+            "mv -f $DEVICE_CONF.tmp $DEVICE_CONF",
+            "restorecon $DEVICE_CONF 2>/dev/null || true"
+        ).exec()
+        return result.isSuccess
+    }
 }

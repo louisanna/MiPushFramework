@@ -57,6 +57,11 @@ import top.trumeet.ui.components.rememberStatusPalette
 
 private val SETTINGS_LOG_LEVELS = listOf("ALL", "DEBUG", "INFO", "WARN", "ERROR", "NONE")
 private val SETTINGS_ACCESS_MODES = listOf("使用情况访问" to "0", "无障碍" to "1")
+private val ZYGISK_DEVICE_MODELS = listOf(
+    Triple("foldable", "折叠屏", "小米 MIX Fold 4 · HyperOS"),
+    Triple("tablet", "平板", "小米平板 8 · HyperOS"),
+    Triple("phone", "手机", "Redmi K30 5G · HyperOS"),
+)
 
 @Composable
 private fun CoreStatusCardReal(st: JSONObject, api: Int, palette: StatusPalette) {
@@ -182,6 +187,7 @@ fun SettingsPage(ctrl: ManagerController, onOpenZygisk: () -> Unit) {
     var showAbout by remember { mutableStateOf(false) }
     var confirmClearLogs by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var showZygiskModel by remember { mutableStateOf(false) }
 
     LaunchedEffect(ctrl.connected, ctrl.apiVersion) {
         if (ctrl.connected) ctrl.reloadStatusSettings()
@@ -220,6 +226,8 @@ fun SettingsPage(ctrl: ManagerController, onOpenZygisk: () -> Unit) {
     val accessModeLabel = SETTINGS_ACCESS_MODES.firstOrNull { it.second == accessMode }?.first ?: "使用情况访问"
     val xmppSaved = se?.optString("XmppServer", "") ?: ""
     val configDir = se?.optString("ConfigurationDirectory", "") ?: ""
+    val zygiskModel = ctrl.zygiskDeviceModel.ifBlank { "foldable" }
+    val zygiskModelEntry = ZYGISK_DEVICE_MODELS.firstOrNull { it.first == zygiskModel }
 
     ManagerContentColumn {
         item {
@@ -400,6 +408,17 @@ fun SettingsPage(ctrl: ManagerController, onOpenZygisk: () -> Unit) {
                     showChevron = api >= 2,
                     enabled = api >= 2
                 ) { onOpenZygisk() }
+                SettingsDivider()
+                SettingsRow(
+                    title = "强制注册机型",
+                    summary = when {
+                        api < 4 -> "需要核心 API v4（请先更新核心）"
+                        !zygiskPresent -> "未检测到 Zygisk 模块"
+                        else -> zygiskModelEntry?.let { "${it.second}（${it.third}）" } ?: zygiskModel
+                    },
+                    showChevron = api >= 4 && zygiskPresent,
+                    enabled = canAct && api >= 4 && zygiskPresent
+                ) { showZygiskModel = true }
             }
         }
         item {
@@ -707,6 +726,50 @@ fun SettingsPage(ctrl: ManagerController, onOpenZygisk: () -> Unit) {
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearHistory = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showZygiskModel) {
+        AlertDialog(
+            onDismissRequest = { showZygiskModel = false },
+            title = { Text("Zygisk 强制注册机型", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    Text(
+                        "所有在强制注册列表内的第三方应用将伪装成所选机型，系统均为 HyperOS。更改后重启目标应用生效。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ZYGISK_DEVICE_MODELS.forEach { (code, label, desc) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = ctrl.connected && !ctrl.busy && api >= 4) {
+                                    showZygiskModel = false
+                                    ctrl.runAction("设置 Zygisk 机型", { it.setZygiskDeviceModel(code) })
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = zygiskModel == code, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showZygiskModel = false }) { Text("取消") }
             }
         )
     }

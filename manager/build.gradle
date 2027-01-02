@@ -15,8 +15,8 @@ android {
         applicationId "com.xiaomi.xmsf.manager"
         minSdk 21
         targetSdk 37
-        versionCode 1003000008
-        versionName "0.3.2-dev"
+        versionCode 1003000009
+        versionName "0.3.3-dev"
     }
 
     signingConfigs {
