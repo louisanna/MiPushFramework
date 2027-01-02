@@ -72,13 +72,21 @@ fn pre_specialize(
     package_name: &str,
     process_name: &str,
 ) {
-    let should_hook = package_name == XMSF_PACKAGE_NAME
-        || query_should_hook(&mut api, package_name, process_name);
+    // The framework itself only gets the mipush.zygisk.enabled marker (handled by
+    // get_properties_for_package); never apply a phone/tablet identity to it.
+    let profile_code = if package_name == XMSF_PACKAGE_NAME {
+        config::DeviceProfile::DEFAULT.code()
+    } else {
+        query_profile(&mut api, package_name, process_name)
+    };
 
-    if should_hook {
-        info!("spoof Xiaomi props for pkg={package_name} process={process_name}");
+    if profile_code != 0 {
+        info!(
+            "spoof Xiaomi props for pkg={package_name} process={process_name} profile={}",
+            config::profile_name(profile_code)
+        );
 
-        let props = config::get_properties_for_package(package_name);
+        let props = config::get_properties_for_package(package_name, profile_code);
 
         if !props.build_properties.is_empty() || !props.build_version_properties.is_empty() {
             hook::hook_build(
@@ -96,30 +104,32 @@ fn pre_specialize(
     }
 }
 
-fn query_should_hook(api: &mut ZygiskApi<'_, V4>, package_name: &str, process_name: &str) -> bool {
+/// Returns the device profile selected in device.conf for this hooked package:
+/// 0 = do not hook, 1 = phone, 2 = tablet, 3 = foldable.
+fn query_profile(api: &mut ZygiskApi<'_, V4>, package_name: &str, process_name: &str) -> u8 {
     let result = api.with_companion(|stream| send_query(stream, package_name, process_name));
     match result {
-        Ok(should_hook) => should_hook,
+        Ok(profile) => profile,
         Err(err) => {
             error!("companion unavailable: {err:?}");
-            false
+            0
         }
     }
 }
 
-fn send_query(stream: &mut UnixStream, package_name: &str, process_name: &str) -> bool {
+fn send_query(stream: &mut UnixStream, package_name: &str, process_name: &str) -> u8 {
     let payload = format!("{package_name}\n{process_name}\n");
     if let Err(err) = stream.write_all(payload.as_bytes()) {
         error!("send companion query failed: {err}");
-        return false;
+        return 0;
     }
 
     let mut response = [0u8; 1];
     match stream.read_exact(&mut response) {
-        Ok(_) => response[0] != 0,
+        Ok(_) => response[0],
         Err(err) => {
             error!("read companion response failed: {err}");
-            false
+            0
         }
     }
 }
